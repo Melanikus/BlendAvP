@@ -100,4 +100,4 @@ def test_convert_reports_a_taken_name_and_what_it_leaves():
     _done, names_kept, waiting = convert.convert_objects(
         list(bpy.context.scene.objects))
     assert room.name == "Lvl_Room" and names_kept == ["Lvl_Room"], names_kept
-    assert waiting == {"behaviour": 1, "player start": 1}, waiting
+    assert waiting == {"behavior": 1, "player start": 1}, waiting

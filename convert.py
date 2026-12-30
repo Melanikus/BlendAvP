@@ -55,23 +55,23 @@ def convert_objects(objects):
         kind = obj.get("avp_type")
         if obj.type == "MESH" and ("avp_obj_flags" in obj
                                    or kind in SHAPES_WITHOUT_A_PLACE):
-            if _start(obj, "type"):
+            if _first_time(obj, "type"):
                 done[_convert_type(obj, kind)] += 1
                 if not _give_name_back(obj):
                     names_kept.append(obj.name)
             if "avp_strat_type" in obj:
-                waiting["behaviour"] += 1
+                waiting["behavior"] += 1
         elif kind is not None:
             waiting[str(kind).replace("_", " ")] += 1
     return done, names_kept, waiting
 
 
-def _start(obj, step):
-    """Mark a step as done on an object; return False when it was already."""
-    steps = str(obj.get(CONVERTED_PROP, "")).split()
+def _first_time(item, step):
+    """True the first time a step is asked for on an object or its data."""
+    steps = str(item.get(CONVERTED_PROP, "")).split()
     if step in steps:
         return False
-    obj[CONVERTED_PROP] = " ".join([*steps, step])
+    item[CONVERTED_PROP] = " ".join([*steps, step])
     return True
 
 
@@ -137,17 +137,19 @@ class RIF_OT_convert_objects(bpy.types.Operator):
 
     def execute(self, context):
         """Convert the scene and report what was left."""
+        from .operators import _report
+
         done, names_kept, waiting = convert_objects(
             list(context.scene.objects))
         if not done and not waiting:
-            self.report({"WARNING"},
-                        "Nothing here was opened with BlendRIF")
+            _report(self, {"WARNING"},
+                    "Nothing here was opened with BlendRIF")
             return {"CANCELLED"}
         if names_kept:
-            self.report({"WARNING"},
-                        f"{len(names_kept)} object(s) keep the name BlendRIF "
-                        f"gave them, because their own name is taken or too "
-                        f"long: " + ", ".join(names_kept[:4]))
-        self.report({"WARNING"} if waiting else {"INFO"},
-                    _summary(done, waiting))
+            _report(self, {"WARNING"},
+                    f"{len(names_kept)} object(s) keep the name BlendRIF gave "
+                    f"them, because their own name is taken or too long: "
+                    + ", ".join(names_kept[:4]))
+        _report(self, {"WARNING"} if waiting else {"INFO"},
+                _summary(done, waiting))
         return {"FINISHED"}
