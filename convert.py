@@ -290,6 +290,11 @@ def _summary(done, waiting):
     if done["hiding modules"]:
         parts.append("Doors are not converted yet, so modules behind a shut "
                      "door are drawn as well")
+    if waiting["module link list"]:
+        parts.append("The modules are NOT linked, so in the game only the "
+                     "module you stand in is drawn. This version of BlendRIF "
+                     "does not keep which modules are seen from which; a "
+                     "newer one does")
     if waiting:
         parts.append("Not converted: " + ", ".join(
             f"{count} {kind}(s)" for kind, count in sorted(waiting.items())))

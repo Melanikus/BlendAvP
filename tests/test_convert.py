@@ -470,6 +470,13 @@ def test_convert_says_when_a_level_came_without_its_lists():
     _done, _names_kept, waiting = convert.convert_objects(rooms)
     assert waiting == {"module link list": 2}, waiting
     assert not any(room.rif_links_as_listed for room in rooms)
+    said = convert._summary(_done, waiting)
+    assert "The modules are NOT linked" in said, said
+    # A level that came with its lists gets no such line.
+    _clear_scene()
+    done, _names_kept, waiting = convert.convert_objects(
+        _opened_rooms([([11], [0]), ([10], [0])]))
+    assert "NOT linked" not in convert._summary(done, waiting)
 
 
 @test(order=285)
