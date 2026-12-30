@@ -175,7 +175,8 @@ def _set_general_light(world, value):
             node.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
             node.inputs["Strength"].default_value = max(
                 0, min(255, round(value / 256))) / 255.0
-            return
+            return True
+    return False
 
 
 def convert_level_settings(scene):
@@ -186,13 +187,14 @@ def convert_level_settings(scene):
     jetpack and the general light of Blender's own World. A World has one set of
     them, so with two levels in the scene none is taken.
 
-    Returns True when the World was given them.
+    Returns what the World was given, as words, or nothing. A World without a
+    Background node cannot take the general light.
     """
     world = scene.world
     levels = [main for main in scene.collection.children_recursive
               if SKY_COLOUR[0] in main]
     if world is None or len(levels) != 1 or not _first_time(world, "level"):
-        return False
+        return ()
     level = levels[0]
 
     def to_linear(byte):
@@ -205,9 +207,11 @@ def convert_level_settings(scene):
                             for name in SKY_COLOUR]
     for theirs, ours in WORLD_SWITCHES:
         setattr(world, ours, bool(level.get(theirs, 0)))
-    if "avp_env_ambience_value" in level:
-        _set_general_light(world, int(level["avp_env_ambience_value"]))
-    return True
+    given = ("sky", "abilities")
+    if "avp_env_ambience_value" in level and _set_general_light(
+            world, int(level["avp_env_ambience_value"])):
+        given += ("general light",)
+    return given
 
 
 def boxes_not_ticked(objects):
@@ -494,8 +498,9 @@ def _summary(done, waiting):
     parts = ["Converted: " + (", ".join(
         f"{count} {name}" for count, name in counts if count) or "nothing new")]
     if done["level settings"]:
-        parts.append("The World has the level's sky, abilities and general "
-                     "light")
+        parts.append("The World has the level's sky"
+                     + (", abilities and general light"
+                        if done["general light"] else " and abilities"))
     if done[OBJECT_TYPE_NONE]:
         parts.append(f"{done[OBJECT_TYPE_NONE]} object(s) set to No Export")
     if done[OBJECT_TYPE_MODULE] or done[OBJECT_TYPE_SIMPLE]:
@@ -538,8 +543,10 @@ class RIF_OT_convert_objects(bpy.types.Operator):
 
         done, names_kept, waiting = convert_objects(
             list(context.scene.objects))
-        if convert_level_settings(context.scene):
+        given = convert_level_settings(context.scene)
+        if given:
             done["level settings"] = 1
+            done["general light"] = int("general light" in given)
         if not done and not waiting:
             if any(CONVERTED_PROP in obj for obj in context.scene.objects):
                 _report(self, {"INFO"},

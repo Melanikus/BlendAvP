@@ -764,7 +764,19 @@ def test_convert_gives_the_world_the_sky_and_abilities_of_the_level():
     # 256 to one step of 255, so this is 3.
     level["avp_env_ambience_value"] = 655
     try:
-        assert convert.convert_level_settings(scene)
+        # A World without a Background node takes all but the general light.
+        bare = bpy.data.worlds.new("Bare")
+        bare.use_nodes = True
+        for node in list(bare.node_tree.nodes):
+            if node.type == "BACKGROUND":
+                bare.node_tree.nodes.remove(node)
+        whole = scene.world
+        scene.world = bare
+        given = convert.convert_level_settings(scene)
+        assert given == ("sky", "abilities"), given
+        scene.world = whole
+        assert convert.convert_level_settings(scene) == (
+            "sky", "abilities", "general light")
         general = rif_lighting.world_ambient_level(
             *operators._world_color_strength(bpy.context))
         assert general == 3, general
