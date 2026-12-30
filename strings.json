@@ -174,6 +174,7 @@
     "End point rotation sets the final orientation": "",
     "Energy Orb": "",
     "Every FMV screen shows the same film": "",
+    "Everything from BlendRIF is already converted": "",
     "Everything inside this box dies. The volume is the object's bounds, so there is no geometry to model and nothing else to set but the damage. It only harms creatures and the player -- scenery inside it is left alone": "",
     "Everything that walks into this box sends a message to the objects named below. The commonest trigger in the game -- 690 of them across 40 levels -- and the means of ending a level, opening a door, or arming a kill volume. Walk into it yourself to test": "",
     "Explosion": "",

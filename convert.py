@@ -171,14 +171,14 @@ def _give_name_back(obj):
 
 def _summary(done, waiting):
     """Return what was converted, and what was not, in one line."""
-    counts = [(done[OBJECT_TYPE_MODULE], "module"),
-              (done[OBJECT_TYPE_SIMPLE], "simple object"),
-              (done["light"], "light"),
-              (done["start"], "player start")]
+    counts = [(done[OBJECT_TYPE_MODULE], "module(s)"),
+              (done[OBJECT_TYPE_SIMPLE], "simple object(s)"),
+              (done["light"], "light(s)"),
+              (done["start"], "player start(s)")]
     parts = ["Converted: " + (", ".join(
         f"{count} {name}" for count, name in counts if count) or "nothing new")]
     if done[OBJECT_TYPE_NONE]:
-        parts.append(f"{done[OBJECT_TYPE_NONE]} set to No Export")
+        parts.append(f"{done[OBJECT_TYPE_NONE]} object(s) set to No Export")
     if done[OBJECT_TYPE_MODULE] or done[OBJECT_TYPE_SIMPLE]:
         # Read by BlendRIF and not kept, so there is nothing to convert.
         parts.append("Surfaces that were transparent, two-sided, unlit, "
@@ -186,7 +186,7 @@ def _summary(done, waiting):
                      "again in Material Properties")
     if waiting:
         parts.append("Not converted: " + ", ".join(
-            f"{count} {kind}" for kind, count in sorted(waiting.items())))
+            f"{count} {kind}(s)" for kind, count in sorted(waiting.items())))
     return ". ".join(parts)
 
 
@@ -204,8 +204,12 @@ class RIF_OT_convert_objects(bpy.types.Operator):
         done, names_kept, waiting = convert_objects(
             list(context.scene.objects))
         if not done and not waiting:
-            _report(self, {"WARNING"},
-                    "Nothing here was opened with BlendRIF")
+            if any(CONVERTED_PROP in obj for obj in context.scene.objects):
+                _report(self, {"INFO"},
+                        "Everything from BlendRIF is already converted")
+            else:
+                _report(self, {"WARNING"},
+                        "Nothing here was opened with BlendRIF")
             return {"CANCELLED"}
         if names_kept:
             _report(self, {"WARNING"},

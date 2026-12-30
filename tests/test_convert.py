@@ -307,3 +307,35 @@ def test_convert_reports_a_taken_name_and_what_it_leaves():
         list(bpy.context.scene.objects))
     assert room.name == "Lvl_Room" and names_kept == ["Lvl_Room"], names_kept
     assert waiting == {"behavior": 1, "sound": 1}, waiting
+
+
+@test(order=287)
+def test_the_convert_button_says_what_it_found():
+    """Three answers: converted, already converted, nothing from BlendRIF."""
+    import contextlib
+    import io
+
+    convert = _load_convert()
+    _clear_scene()
+    bpy.utils.register_class(convert.RIF_OT_convert_objects)
+
+    def press():
+        """Press the button and return its result and what it printed."""
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            result = bpy.ops.object.rif_convert_objects()
+        return result, said.getvalue()
+
+    try:
+        _opened_cube("Own")
+        result, said = press()
+        assert result == {"CANCELLED"}, result
+        assert "Nothing here was opened with BlendRIF" in said, said
+        _opened_cube("Lvl_Room", avp_obj_flags=0x300, avp_tag="Room")
+        result, said = press()
+        assert result == {"FINISHED"} and "1 module(s)" in said, said
+        result, said = press()
+        assert "already converted" in said, said
+        assert result == {"CANCELLED"}, result
+    finally:
+        bpy.utils.unregister_class(convert.RIF_OT_convert_objects)
