@@ -47,6 +47,19 @@ IMPORTED_FULL_POWER_W = 100.0
 # file only names. Exported as they are, each would stand in the level as a room.
 SHAPES_WITHOUT_A_PLACE = ("fragment", "morph", "named_resource")
 
+# What BlendRIF opens only when its box is ticked: the box, in the order they
+# have in its window, and the names it gives to what the box lets in.
+BOXES_OFF_BY_DEFAULT = (
+    ("Import Waypoints", ("waypoint",)),
+    ("Import Morph", ("morph",)),
+    ("Import Fragments", ("fragment",)),
+    ("Import Switches", ("switch",)),
+    ("Import Kill Zones", ("kill_zone",)),
+    ("Import Objectives", ("message", "mission_objective", "self_destruct")),
+    ("Import Alt. Locations", ("alt_location",)),
+    ("Import Particle Generators", ("particle_generator",)),
+)
+
 
 def convert_objects(objects):
     """Convert `objects`; return `(done, names_kept, waiting)`.
@@ -86,6 +99,19 @@ def convert_objects(objects):
         elif kind is not None:
             waiting[str(kind).replace("_", " ")] += 1
     return done, names_kept, waiting
+
+
+def boxes_not_ticked(objects):
+    """Return the boxes of BlendRIF that nothing in the scene came from.
+
+    BlendRIF does not say which were ticked, so the level may as well have
+    nothing of that kind.
+    """
+    # Some fragments are opened without the box. Those have no parent.
+    kinds = {obj.get("avp_type") for obj in objects
+             if obj.get("avp_type") != "fragment" or "avp_frag_parent" in obj}
+    return [box for box, names in BOXES_OFF_BY_DEFAULT
+            if kinds.isdisjoint(names)]
 
 
 def _first_time(item, step):
@@ -225,6 +251,12 @@ class RIF_OT_convert_objects(bpy.types.Operator):
                     f"{len(names_kept)} object(s) keep the name BlendRIF gave "
                     f"them, because their own name is taken or too long: "
                     + ", ".join(names_kept[:4]))
+        boxes = boxes_not_ticked(context.scene.objects)
+        if boxes:
+            _report(self, {"WARNING"},
+                    "The level may hold more than was opened. BlendRIF leaves "
+                    "these out unless their box is ticked: "
+                    + ", ".join(boxes))
         # A warning, because every opened level loses something.
         _report(self, {"WARNING"}, _summary(done, waiting))
         return {"FINISHED"}

@@ -342,6 +342,24 @@ def test_a_decal_is_not_exported_as_a_module():
     assert not done, done
 
 
+@test(order=286)
+def test_the_convert_button_names_the_boxes_that_were_off():
+    """BlendRIF leaves eight kinds out unless their box is ticked."""
+    convert = _load_convert()
+    _clear_scene()
+    room = _opened_cube("Lvl_Room", avp_obj_flags=0x300, avp_tag="Room")
+    assert len(convert.boxes_not_ticked([room])) == 8
+    pieces = _opened_cube("Lvl_Named", avp_type="fragment")
+    assert "Import Fragments" in convert.boxes_not_ticked([room, pieces])
+    pieces["avp_frag_parent"] = "Room"
+    lever = _opened_cube("Lvl_Lever", avp_obj_flags=0x500, avp_type="switch")
+    goal = _opened_cube("Lvl_Goal", avp_type="message")
+    left = convert.boxes_not_ticked([room, pieces, lever, goal])
+    assert left == ["Import Waypoints", "Import Morph", "Import Kill Zones",
+                    "Import Alt. Locations",
+                    "Import Particle Generators"], left
+
+
 @test(order=287)
 def test_the_convert_button_says_what_it_found():
     """Three answers: converted, already converted, nothing from BlendRIF."""
@@ -367,6 +385,7 @@ def test_the_convert_button_says_what_it_found():
         _opened_cube("Lvl_Room", avp_obj_flags=0x300, avp_tag="Room")
         result, said = press()
         assert result == {"FINISHED"} and "1 module(s)" in said, said
+        assert "may hold more" in said and "Import Switches" in said, said
         result, said = press()
         assert "already converted" in said, said
         assert result == {"CANCELLED"}, result
