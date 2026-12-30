@@ -19,6 +19,7 @@ from mathutils import Matrix
 from .placeables import (MARKER_PROP, OBJECT_TYPE_MODULE, OBJECT_TYPE_NONE,
                          OBJECT_TYPE_SIMPLE, PLAYER_START_MARKER)
 from .rif import lighting as rif_lighting
+from .rif.builder import OBJECT_FLAGS_PROP
 from .rif.chunks.module import (MODULE_FLAG_AIRDUCT, MODULE_FLAG_FOG,
                                 MODULE_FLAG_SKY, MODULE_FLAG_STAIRS)
 from .rif.types import meters_to_rif
@@ -96,6 +97,8 @@ def _convert_type(obj, kind):
     Module is the default, so without this every lamp, pickup and loose piece
     goes out as a room. A type somebody has already chosen is left alone.
     """
+    if "avp_obj_flags" in obj:
+        obj[OBJECT_FLAGS_PROP] = int(obj["avp_obj_flags"])
     if obj.is_property_set("rif_object_type"):
         return obj.rif_object_type
     if kind in SHAPES_WITHOUT_A_PLACE:

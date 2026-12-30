@@ -110,6 +110,42 @@ def test_convert_tells_modules_from_placed_objects_and_loose_shapes():
     print(f"    {dict(done)}")
 
 
+def _object_flags(data):
+    """Return `{name: flags}` from every OBJHEAD1."""
+    found = {}
+    at = data.find(b"OBJHEAD1")
+    while at >= 0:
+        size = _read_i32(data, at + 8)
+        name = data[at + 72:at + size].split(b"\0")[0].decode("ascii")
+        found[name] = _read_i32(data, at + 12)
+        at = data.find(b"OBJHEAD1", at + size)
+    return found
+
+
+@test(order=272)
+def test_converted_objects_keep_who_gets_them():
+    """An object goes out with the flags it came with.
+
+    0x43FC00 leaves an object out at one difficulty, and an object with 0 is
+    never made at all. The usual number would put both in every game. Flags that
+    no longer fit the type are not used.
+    """
+    convert = _load_convert()
+    _clear_scene()
+    room = _opened_cube("Lvl_Room", avp_obj_flags=0x300, avp_tag="Room")
+    rack = _opened_cube("Lvl_Rack", avp_obj_flags=0x43FC00, avp_tag="Rack")
+    unused = _opened_cube("Lvl_Unused", avp_obj_flags=0, avp_tag="Unused")
+    changed = _opened_cube("Lvl_Changed", avp_obj_flags=0x200,
+                           avp_tag="Changed")
+    own = _opened_cube("Own")
+    objects = [room, rack, unused, changed, own]
+    convert.convert_objects(objects)
+    changed.rif_object_type = own.rif_object_type = "SIMPLE_OBJECT"
+    flags = _object_flags(build_rif_level(objects, "lvl"))
+    assert flags == {"Room": 0x300, "Rack": 0x43FC00, "Unused": 0,
+                     "Changed": 0xFC00, "Own": 0xFC00}, flags
+
+
 @test(order=274)
 def test_convert_keeps_the_brightness_and_reach_of_a_light():
     """A converted light exports the numbers its Custom Properties came with.

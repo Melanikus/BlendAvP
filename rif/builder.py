@@ -193,6 +193,9 @@ OBJ_FLAGS = 0x00000200
 # at all. All three race bits are set because a pickup is not race-specific in
 # the shipping data.
 PLACED_OBJECT_FLAGS = 0x0000FC00
+
+# The flags an object had in the file it was opened from, as a Custom Property.
+OBJECT_FLAGS_PROP = "rif_object_flags"
 OBJ_VERSION_NO = 1
 
 # `shape.h:625` -- the polygon marks where a light flare goes: the engine
@@ -838,6 +841,7 @@ def build_rif_level(objects, level_name, texture_paths=None, texture_sizes=None,
             prelight_intensities=prelight,
             # Placed even without a strategy: a fragmenting object has none.
             placed=as_placed,
+            own_flags=obj.get(OBJECT_FLAGS_PROP),
             # A lamp, a lift, a fan and a track have no module data, so their
             # strategy comes straight from the object. Written as an if-chain
             # rather than an `or` chain of conditionals: `A or B if C else D`
@@ -1886,7 +1890,8 @@ def _build_object_chunk(name, location_rif, orientation_rif,
                         index_num, shape_id_no, num_vertices=0,
                         module_data=None, prelight_intensities=None,
                         strategy=None, track=None, placed=None,
-                        light=None, sounds=None, alt_locations=None):
+                        light=None, sounds=None, alt_locations=None,
+                        own_flags=None):
     """Return a fully assembled RBOBJECT chunk.
 
     Children order matches battle.rif:
@@ -1916,6 +1921,8 @@ def _build_object_chunk(name, location_rif, orientation_rif,
     alt_locations : AlternateLocationsChunk or None. When provided, an ALTLOCAT
         child is emitted and the engine may start the object at one of its
         entries instead of at `location_rif` (`Objsetup.cpp:355-481`).
+
+    own_flags : int or None. The flags the object had in the file it came from.
     """
     # PLACED_OBJECT_FLAGS is what makes the engine treat an object as a placed
     # object instead of a module (Projload.cpp: the header flag decides which
@@ -1923,11 +1930,18 @@ def _build_object_chunk(name, location_rif, orientation_rif,
     # flag must follow module_data, not strategy: keying it on the strategy
     # exported every door as a placed object, and the engine then never
     # registered it as a module -- no geometry, no collision, no navigation.
+    flags = (PLACED_OBJECT_FLAGS if placed
+             else OBJ_FLAGS if module_data is not None
+             else PLACED_OBJECT_FLAGS if strategy is not None
+             else OBJ_FLAGS)
+    # The flags also say who gets the object: which species, and at which
+    # difficulty. Some shipped objects have no such bit and are never made
+    # (`Objsetup.cpp:2278`), so an object from a file keeps its own. They no
+    # longer fit once the user has made a module of an object, or the reverse.
+    if own_flags is not None and (int(own_flags) ^ flags) & OBJ_FLAGS == 0:
+        flags = int(own_flags)
     obj_header = ObjectHeaderChunk(
-        flags=(PLACED_OBJECT_FLAGS if placed
-               else OBJ_FLAGS if module_data is not None
-               else PLACED_OBJECT_FLAGS if strategy is not None
-               else OBJ_FLAGS),
+        flags=flags,
         lock_user=DEFAULT_LOCK_USER,
         location=location_rif,
         orientation=orientation_rif,
