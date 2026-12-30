@@ -128,6 +128,14 @@ DUMMY_TEXTURE = "dummy.RIM"
 # for one, so these are per-light settings shown in Object Properties > RIF Light.
 RIF_RANGE_PROP = "rif_range"        # float, RIF millimetres (legacy scenes)
 
+# The two flag numbers of a light that was opened from a file.
+RIF_LIGHT_FLAG_PROPS = (("engine_flags", "rif_light_engine_flags"),
+                        ("local_flags", "rif_light_local_flags"))
+
+# LOFlag_NoPreLight. Such a light shines on the walls while the game runs, so
+# baking it into them as well would light them twice.
+LIGHT_LOCAL_FLAG_NO_PRELIGHT = 0x40
+
 # AvP's own level editor shipped lights with ranges around 3.6-13 m; the game's
 # largest reference value is 20000 mm, so anything much beyond that is wasted.
 DEFAULT_LIGHT_RANGE_MM = 25000
@@ -3023,6 +3031,9 @@ def _collect_scene_lights(context, default_range_m):
             "brightness": brightness,
             "range": light_range,
         }
+        for key, prop in RIF_LIGHT_FLAG_PROPS:
+            if prop in obj:
+                spec[key] = int(obj[prop])
 
         if light_type == "SPOT":
             half_angle = float(getattr(data, "spot_size", 0.785398)) * 0.5
@@ -3083,6 +3094,8 @@ def _bake_object_lights(objs, lights, base_colour):
     Each entry is either the per-vertex packed intensity list for that object
     or None when the mesh has no vertices.
     """
+    lights = [light for light in lights if not (
+        light.get("local_flags", 0) & LIGHT_LOCAL_FLAG_NO_PRELIGHT)]
     baked = []
     for obj in objs:
         verts_rif, normals = _object_world_geometry(obj)
@@ -3129,8 +3142,9 @@ def _resolve_player_orientation(context):
     """Return which way the player faces at the start, or None.
 
     Only the turn about the vertical counts. The game would tilt the view with
-    the rest (`player.cpp:313` takes the matrix as it is), no shipped level tilts
-    it, and an arrow tipped over in the viewport is not a wish to lie down.
+    the rest (`player.cpp:313` takes the matrix as it is). The shipped levels
+    keep it upright, and an arrow tipped over in the viewport is not a wish to
+    lie down.
     Unturned, the player faces Blender's +Y.
     """
     from mathutils import Quaternion

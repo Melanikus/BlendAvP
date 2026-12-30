@@ -131,6 +131,11 @@ def _convert_light(obj):
     # The export asks for it in a Custom Property, in millimetres, and gives
     # every light without one the same reach.
     obj["rif_range"] = meters_to_rif(data.cutoff_distance)
+    # Whether it shades the walls, moving things or both, and whether it shines.
+    for ours, theirs in (("rif_light_engine_flags", "avp_engine_flags"),
+                         ("rif_light_local_flags", "avp_local_flags")):
+        if theirs in obj:
+            obj[ours] = int(obj[theirs])
 
 
 def _convert_player_start(obj):

@@ -208,6 +208,46 @@ def test_convert_keeps_the_brightness_and_reach_of_a_light():
     print(f"    {before[0]['brightness']} -> {lights[0]['brightness']}")
 
 
+@test(order=275)
+def test_a_converted_light_keeps_its_flags():
+    """A light from a file keeps its flags, and 0x40 keeps it off the walls.
+
+    0x10 lets a light reach moving things. A lamp placed in Blender gets it, a
+    light that came without it does not.
+    """
+    convert = _load_convert()
+    operators = load_operators()
+    _clear_scene()
+    cube = _make_cube()
+    for name, flags in (("Lvl_baked", 0x01), ("Lvl_live", 0x51), ("Own", None)):
+        lamp = bpy.data.objects.new(name, bpy.data.lights.new(name, "POINT"))
+        lamp.data.energy = 100.0
+        lamp.data.cutoff_distance = 20.0
+        lamp.location = (0.0, 0.0, 4.0)
+        if flags is not None:
+            lamp["avp_type"] = "light"
+            lamp["avp_engine_flags"] = 0x800
+            lamp["avp_local_flags"] = flags
+        bpy.context.collection.objects.link(lamp)
+    bpy.context.view_layer.update()
+    convert.convert_objects(list(bpy.context.scene.objects))
+    lights, _skipped, _dark = operators._collect_scene_lights(bpy.context, 25.0)
+    data = build_rif_level([cube], "lvl", lights=lights,
+                           emit_runtime_lights=True)
+    found = []
+    at = data.find(b"STDLIGHT")
+    while at >= 0:
+        found.append(struct.unpack_from("<2i", data, at + 12 + 68))
+        at = data.find(b"STDLIGHT", at + 8)
+    assert sorted(found) == [(0, 0x10), (0x800, 0x01), (0x800, 0x51)], found
+
+    live = [light for light in lights if light["name"] == "Lvl_live"]
+    baked = [light for light in lights if light["name"] == "Lvl_baked"]
+    dark = operators._bake_object_lights([cube], [], 0)
+    assert operators._bake_object_lights([cube], live, 0) == dark
+    assert operators._bake_object_lights([cube], baked, 0) != dark
+
+
 @test(order=276)
 def test_convert_makes_the_arrow_the_player_start():
     """The arrow becomes the marker, and is turned round once.

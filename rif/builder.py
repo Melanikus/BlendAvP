@@ -2364,10 +2364,12 @@ def _make_stdlight(index, spec, runtime_flags=False):
         location   : RIF millimetres, already axis-converted
 
     runtime_flags : when True, OR LOFlag_Runtime into local_light_flags so
-        SetUpRunTimeLights (Objsetup.cpp:3502) adopts the light.
+        SetUpRunTimeLights (Objsetup.cpp:3502) adopts the light. A light that
+        brings its own flags from a file keeps them: some have it off on
+        purpose, and only shade the walls.
     """
     local_flags = spec.get("local_flags", 0)
-    if runtime_flags:
+    if runtime_flags and "local_flags" not in spec:
         local_flags |= LIGHT_LOCAL_FLAG_RUNTIME
     # The record stores i32, so round rather than trusting a caller that passed
     # floats; a float would otherwise raise deep inside struct.pack.
