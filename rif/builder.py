@@ -1940,10 +1940,10 @@ def _build_object_chunk(name, location_rif, orientation_rif,
              else PLACED_OBJECT_FLAGS if strategy is not None
              else OBJ_FLAGS)
     # The flags also say who gets the object: which species, and at which
-    # difficulty. The game leaves out a placed object with no such bit
-    # (`Objsetup.cpp:2278`), and some shipped ones have none, so an object from
-    # a file keeps its own. They no longer fit once the user has made a module
-    # of an object, or the reverse.
+    # difficulty (`Objsetup.cpp:2278`). In the shipped levels 71 objects
+    # are missing at some difficulty and 6 are for the Marine only, so an object
+    # from a file keeps its own. They no longer fit once the user has made a
+    # module of an object, or the reverse.
     if own_flags is not None and (int(own_flags) ^ flags) & OBJ_FLAGS == 0:
         flags = int(own_flags)
     obj_header = ObjectHeaderChunk(
