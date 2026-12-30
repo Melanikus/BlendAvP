@@ -1036,7 +1036,12 @@ def _convert_orientation(quat):
 
 
 def _convert_orientation_matrix(quat):
-    """Convert a Blender quaternion to a RIF 3x3 fixed-point matrix (16.16)."""
+    """Convert a Blender quaternion to a RIF 3x3 fixed-point matrix (16.16).
+
+    Written as the game reads it: each row is where one axis of the object
+    points, and the third is forward (`bh_agun.cpp:100-102`). Blender has those
+    in the columns, so without the swap every turn comes out the other way.
+    """
     from mathutils import Matrix
     M = Matrix((
         (1.0, 0.0, 0.0),
@@ -1045,7 +1050,7 @@ def _convert_orientation_matrix(quat):
     ))
     m_rif = M @ quat.to_matrix() @ M.inverted()
     return tuple(
-        int(round(m_rif[row][col] * MATRIX_ONE))
+        int(round(m_rif[col][row] * MATRIX_ONE))
         for row in range(3) for col in range(3)
     )
 

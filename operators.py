@@ -530,6 +530,7 @@ class RIF_OT_export(bpy.types.Operator, ExportHelper):
                 texture_paths=tex_paths,
                 texture_sizes=texture_sizes,
                 player_start=player_start,
+                player_orientation=_resolve_player_orientation(context),
                 hierarchy=hierarchy,
                 visibility=visibility,
                 # 1.0 means "unscaled", which is the absence of the chunk.
@@ -3121,6 +3122,23 @@ def _resolve_player_start(context):
             # position, so a local read is invisible until the level is played.
             world = obj.matrix_world.translation
             return (world.x, world.y, world.z)
+    return None
+
+
+def _resolve_player_orientation(context):
+    """Return which way the player faces at the start, or None.
+
+    Only the turn about the vertical counts. The game would tilt the view with
+    the rest (`player.cpp:313` takes the matrix as it is), no shipped level tilts
+    it, and an arrow tipped over in the viewport is not a wish to lie down.
+    Unturned, the player faces Blender's +Y.
+    """
+    from mathutils import Quaternion
+
+    for obj in context.scene.objects:
+        if obj.get(MARKER_PROP) == PLAYER_START_MARKER:
+            return Quaternion((0.0, 0.0, 1.0),
+                              obj.matrix_world.to_euler("XYZ").z)
     return None
 
 
