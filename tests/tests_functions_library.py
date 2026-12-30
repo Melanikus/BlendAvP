@@ -649,6 +649,7 @@ class _FakeExportSettings:
     def __init__(self, mode="LEVEL", custom_name=False):
         self.export_mode = mode
         self.link_mode = "OUTLINER"
+        self.wall_light = "GAME"
         self.use_custom_name = custom_name
         self.level_name = "custom"
         self.global_scale = 1.0

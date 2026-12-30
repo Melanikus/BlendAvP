@@ -461,6 +461,128 @@ def bake_vertex_intensities(
     return out
 
 
+# The flags of a light (`engine_light_flags` in STDLIGHT) that the original
+# level editor reads when it works out the light it stores on the walls.
+EDITOR_FLAG_RANGE_COSINE = 0x001    # weaker with distance, along a cosine
+EDITOR_FLAG_CONE_FADE = 0x002       # weaker towards the edge of its cone
+EDITOR_FLAG_ALL_ROUND = 0x004       # shines all round; without it, in a cone
+EDITOR_FLAG_NO_ANGLE = 0x080        # the angle of the surface does not count
+EDITOR_FLAG_RANGE_LINEAR = 0x100    # weaker with distance, in a straight line
+EDITOR_FLAG_SOFT_ANGLE = 0x200      # the game's own soft angle rule
+
+# A light drawn in Blender has no flags. It gets the ones most lights of the
+# shipped levels have: 0x7, without the cone for a point light.
+EDITOR_FLAGS_POINT = EDITOR_FLAG_ALL_ROUND | EDITOR_FLAG_RANGE_COSINE
+EDITOR_FLAGS_SPOT = EDITOR_FLAG_RANGE_COSINE | EDITOR_FLAG_CONE_FADE
+
+
+def editor_light_strength(flags, distance, light_range, cos_surface,
+                          cos_cone=None, cone_half_angle=None):
+    """Return how much of a light reaches a vertex, from 0 to 1 and above.
+
+    This is the sum of the original level editor, which made the light stored
+    in the shipped levels. It differs from the game's own sum for moving things
+    (`bake_vertex_intensities`) in every part: the distance is the true one,
+    the light falls off along a cosine, a surface turned away gets nothing, and
+    a light without the all-round flag shines in a cone only.
+
+    flags           : the light's `engine_light_flags`
+    distance        : from the light to the vertex
+    light_range     : where the light ends, in the same unit
+    cos_surface     : cosine of the angle between the vertex normal and the
+                      direction to the light
+    cos_cone        : cosine of the angle between the light's direction and the
+                      direction to the vertex, or None for a light that has no
+                      direction
+    cone_half_angle : from the middle of the cone to its edge, in radians
+    """
+    if distance > light_range:
+        return 0.0
+    strength = 1.0
+    if not flags & EDITOR_FLAG_ALL_ROUND and cos_cone is not None:
+        if cos_cone < math.cos(cone_half_angle):
+            return 0.0
+        if flags & EDITOR_FLAG_CONE_FADE and cone_half_angle > 0.0:
+            part = min(1.0, math.acos(min(1.0, cos_cone)) / cone_half_angle)
+            strength *= math.cos(part * math.pi / 2.0)
+    if flags & EDITOR_FLAG_RANGE_LINEAR:
+        strength *= (light_range - distance) / light_range
+    elif flags & EDITOR_FLAG_RANGE_COSINE:
+        strength *= math.cos(distance / light_range * math.pi / 2.0)
+    angle = 1.0 if flags & EDITOR_FLAG_NO_ANGLE else cos_surface
+    if flags & EDITOR_FLAG_SOFT_ANGLE:
+        angle = 0.125 if angle <= 0.0 else (1.0 + angle) / 2.0
+    return max(0.0, angle * strength)
+
+
+def bake_vertex_intensities_editor(vertices, normals, lights,
+                                   base_colour: int = PRELIGHT_BLACK):
+    """Bake per-vertex prelight values as the original level editor did.
+
+    Takes what `bake_vertex_intensities` takes, and two more keys in a light:
+            engine_flags    the flags it had in the file it was opened from.
+                            Without them a light is taken as most lights of the
+                            shipped levels are (`EDITOR_FLAGS_POINT`, or
+                            `EDITOR_FLAGS_SPOT` when it has a direction)
+            spot_cos_outer  with `direction`: the cosine of the cone's half
+                            angle. The fade towards the edge is the editor's
+                            own, so `spot_cos_inner` is not read.
+
+    `base_colour` is the level's general light. A vertex never gets less than
+    that, and the lights are not added to it: the larger of the two counts.
+
+    Returns a list of packed 0x00RRGGBB ints, one per vertex.
+    """
+    base = ((base_colour >> 16) & 255, (base_colour >> 8) & 255,
+            base_colour & 255)
+    prepared = []
+    for light in lights:
+        colour = light.get("colour", PRELIGHT_WHITE)
+        brightness = int(light.get("brightness", ONE_FIXED)) / ONE_FIXED
+        light_range = int(light.get("range", 20000))
+        if light_range <= 0 or brightness == 0 or colour == 0:
+            continue
+        direction = light.get("direction")
+        flags = light.get("engine_flags")
+        if flags is None:
+            flags = (EDITOR_FLAGS_POINT if direction is None
+                     else EDITOR_FLAGS_SPOT)
+        half_angle = math.acos(max(-1.0, min(1.0, float(
+            light.get("spot_cos_outer", 1.0)))))
+        prepared.append((
+            tuple(light.get("location", (0, 0, 0))),
+            tuple(((colour >> shift) & 255) * brightness
+                  for shift in (16, 8, 0)),
+            light_range, int(flags), direction, half_angle))
+
+    out = []
+    for i, (vx, vy, vz) in enumerate(vertices):
+        nx, ny, nz = normals[i] if i < len(normals) else (0.0, 0.0, 0.0)
+        total = [0.0, 0.0, 0.0]
+        for (lx, ly, lz), colour, light_range, flags, direction, \
+                half_angle in prepared:
+            dx, dy, dz = lx - vx, ly - vy, lz - vz
+            distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+            if distance > light_range:
+                continue
+            length = distance or 1.0
+            dx, dy, dz = dx / length, dy / length, dz / length
+            cos_cone = None
+            if direction is not None:
+                cos_cone = -(dx * direction[0] + dy * direction[1]
+                             + dz * direction[2])
+            strength = editor_light_strength(
+                flags, distance, light_range, nx * dx + ny * dy + nz * dz,
+                cos_cone, half_angle)
+            if strength:
+                for channel in range(3):
+                    total[channel] += strength * colour[channel]
+        red, green, blue = (min(255, int(max(total[channel], base[channel])))
+                            for channel in range(3))
+        out.append((red << 16) | (green << 8) | blue)
+    return out
+
+
 def bake_for_object(
     object_location_rif,
     vertices,

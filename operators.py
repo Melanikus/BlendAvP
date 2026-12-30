@@ -127,6 +127,14 @@ DUMMY_TEXTURE = "dummy.RIM"
 # for one, so these are per-light settings shown in Object Properties > RIF Light.
 RIF_RANGE_PROP = "rif_range"        # float, RIF millimetres (legacy scenes)
 
+# The two flag numbers of a light that was opened from a file.
+RIF_LIGHT_FLAG_PROPS = (("engine_flags", "rif_light_engine_flags"),
+                        ("local_flags", "rif_light_local_flags"))
+
+# LOFlag_NoPreLight. Such a light shines on the walls while the game runs, so
+# baking it into them as well would light them twice.
+LIGHT_LOCAL_FLAG_NO_PRELIGHT = 0x40
+
 # AvP's own level editor shipped lights with ranges around 3.6-13 m; the game's
 # largest reference value is 20000 mm, so anything much beyond that is wasted.
 DEFAULT_LIGHT_RANGE_MM = 25000
@@ -189,6 +197,7 @@ def _draw_export_settings(layout, settings):
         elif settings.link_mode == "AUTO":
             box.label(text="Modules link to whatever they touch",
                       icon="INFO")
+        box.prop(settings, "wall_light")
         box.prop(settings, "use_custom_name")
         if settings.use_custom_name:
             box.prop(settings, "level_name")
@@ -253,6 +262,24 @@ class RIF_OT_export(bpy.types.Operator, ExportHelper):
              "when the shape of the tree matters"),
         ),
         default="OUTLINER",
+    )
+
+    wall_light: EnumProperty(
+        name="Wall Light",
+        description=(
+            "How the light stored on the walls is worked out from the lights "
+            "in the scene"),
+        items=(
+            ("GAME", "As the Game Lights Moving Things",
+             "The sum the game uses for things that move. What this add-on "
+             "has written so far"),
+            ("EDITOR", "As the Original Editor",
+             "The sum the original level editor used for the walls of the "
+             "shipped levels: a light fades along a curve, and a surface "
+             "turned away from it gets none. A level opened from the game "
+             "comes close to the light it had"),
+        ),
+        default="GAME",
     )
 
     use_custom_name: BoolProperty(
@@ -489,7 +516,7 @@ class RIF_OT_export(bpy.types.Operator, ExportHelper):
         # Placed objects are lit too: without their share the pickups and
         # levers come out with no SHPVTINT and the game draws them unlit.
         object_intensities = _bake_object_lights(
-            objs + placed_objs, lights, prelight_colour)
+            objs + placed_objs, lights, prelight_colour, self.wall_light)
         # The builder indexes `objects` alone, so the placed objects' share is
         # handed over by name rather than by position.
         by_name = {obj.name: object_intensities[index]
@@ -3021,6 +3048,9 @@ def _collect_scene_lights(context, default_range_m):
             "brightness": brightness,
             "range": light_range,
         }
+        for key, prop in RIF_LIGHT_FLAG_PROPS:
+            if prop in obj:
+                spec[key] = int(obj[prop])
 
         if light_type == "SPOT":
             half_angle = float(getattr(data, "spot_size", 0.785398)) * 0.5
@@ -3075,17 +3105,26 @@ def _object_world_geometry(obj):
     return verts_rif, normals
 
 
-def _bake_object_lights(objs, lights, base_colour):
+def _bake_object_lights(objs, lights, base_colour, wall_light="GAME"):
     """Bake per-vertex prelight values for every object; returns a list.
+
+    `wall_light` is the export's Wall Light setting: "GAME" for the game's
+    sum, "EDITOR" for the original level editor's.
 
     Each entry is either the per-vertex packed intensity list for that object
     or None when the mesh has no vertices.
     """
+    lights = [light for light in lights if not (
+        light.get("local_flags", 0) & LIGHT_LOCAL_FLAG_NO_PRELIGHT)]
     baked = []
     for obj in objs:
         verts_rif, normals = _object_world_geometry(obj)
         if not verts_rif:
             baked.append(None)
+            continue
+        if wall_light == "EDITOR":
+            baked.append(rif_lighting.bake_vertex_intensities_editor(
+                verts_rif, normals, lights, base_colour=base_colour))
             continue
         baked.append(rif_lighting.bake_vertex_intensities(
             verts_rif, normals, lights, base_colour=base_colour,
