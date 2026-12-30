@@ -734,8 +734,11 @@ def build_rif_level(objects, level_name, texture_paths=None, texture_sizes=None,
             # and collided with from the wrong side the moment it swings open.
             # The engine rejects a polygon whose normal points along the direction
             # of travel (`Dynamics.c:4449-4450`), so a floor wound downward is a
-            # floor the player falls through.
+            # floor the player falls through. A room from a file is left as it
+            # is: some have a lowest face that looks down on purpose, with
+            # another in the same place looking up.
             flip_floors=(not as_placed
+                         and obj.get(OBJECT_FLAGS_PROP) is None
                          and not getattr(obj, "rif_module_door", False)),
             slot_sizes=_slot_sizes_for(slot_bitmaps, texture_paths,
                                        texture_sizes),
@@ -903,6 +906,8 @@ def build_rif_level(objects, level_name, texture_paths=None, texture_sizes=None,
             # A pickup is a plain inanimate object, which is exactly the
             # behaviour that reads ALTLOCAT (`Objsetup.cpp:2183`).
             alt_locations=_alt_locations_for(entry.get("object")),
+            own_flags=(entry["object"].get(OBJECT_FLAGS_PROP)
+                       if entry.get("object") is not None else None),
         ))
 
     # ---- environment skeleton (REBENVDT) ----

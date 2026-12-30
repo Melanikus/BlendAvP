@@ -1,7 +1,9 @@
 """Tests of Convert to AvP Objects: a level opened with BlendRIF, made ready
 to export.
 """
-from mathutils import Vector
+import struct
+
+from mathutils import Matrix, Vector
 
 from tests.tests_functions_library import (
     _clear_scene,
@@ -144,6 +146,37 @@ def test_converted_objects_keep_who_gets_them():
     flags = _object_flags(build_rif_level(objects, "lvl"))
     assert flags == {"Room": 0x300, "Rack": 0x43FC00, "Unused": 0,
                      "Changed": 0xFC00, "Own": 0xFC00}, flags
+
+
+@test(order=273)
+def test_the_floor_of_a_room_from_a_file_is_not_turned():
+    """The lowest face of an opened room keeps the way it looks.
+
+    A room drawn in Blender still gets its floor turned up.
+    """
+    convert = _load_convert()
+
+    def upward(room):
+        """Return how many faces of the exported room look up (-Y in the file)."""
+        data = build_rif_level([room], "lvl", include_prelight=False)
+        at, size = _find_chunk(data, "SHPPNORM")
+        return sum(struct.unpack_from("<3f", data, offset)[1] < -0.9
+                   for offset in range(at + 12, at + size, 12))
+
+    found = {}
+    for name, props in (("Drawn", {}), ("Lvl_Opened", {"avp_obj_flags": 0x200})):
+        _clear_scene()
+        room = _opened_cube(name, **props)
+        # A box seen from inside, but for the floor, which looks down.
+        room.data.transform(Matrix.Scale(8.0, 4))
+        room.data.flip_normals()
+        for face in room.data.polygons:
+            if face.center.z < -1.0:
+                face.flip()
+        room.data.update()
+        convert.convert_objects([room])
+        found[name] = upward(room)
+    assert found["Drawn"] > 0 and found["Lvl_Opened"] == 0, found
 
 
 @test(order=274)
