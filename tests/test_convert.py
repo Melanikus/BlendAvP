@@ -716,7 +716,8 @@ def test_convert_leaves_what_it_cannot_make_a_door_of():
                  avp_type="morph", avp_morph_parent="Triple",
                  avp_morph_index=1)
     switched, _shut = _opened_door("Switched", avp_strat_type=59,
-                                   avp_strat_name="switch_door")
+                                   avp_type="switch",
+                                   avp_switch_kind="switch_door")
     done, _names_kept, waiting = convert.convert_objects(
         list(bpy.context.scene.objects))
     assert not done["door"], done
@@ -724,7 +725,13 @@ def test_convert_leaves_what_it_cannot_make_a_door_of():
                 or switched.rif_module_door)
     assert dict(waiting) == {"door without its shut shape": 1,
                              "door with more than two shapes": 1,
+                             "door with a switch of its own": 1,
                              "behavior": 1}, dict(waiting)
+    said = convert._summary(done, waiting)
+    assert ("Doors left as plain modules: 1 worked by a switch of their own, "
+            "1 with more than two shapes, 1 whose shut shape was not opened "
+            "(Import Morph in BlendRIF)") in said, said
+    assert "Not converted: 1 behavior(s)" in said, said
 
 
 @test(order=300)
@@ -792,8 +799,13 @@ def test_doors_whose_names_differ_only_in_capitals_are_told_apart():
     lower, lower_shut = _opened_door("gate")
     other, other_shut = _opened_door("Hatch")
     other_shut["avp_morph_parent"] = "HATCH"
+    # A module that has no second shape must not take the one of a module
+    # whose name is the same but for its capitals.
+    plain = _opened_cube("Lvl_Lock", avp_obj_flags=0x200, avp_tag="Lock")
+    locked, locked_shut = _opened_door("lock")
     done, _names_kept, waiting = convert.convert_objects(
         list(bpy.context.scene.objects))
-    assert done["door"] == 3 and not waiting, (done, waiting)
+    assert done["door"] == 4 and not waiting, (done, waiting)
     assert upper_shut.parent == upper and lower_shut.parent == lower
     assert other_shut.parent == other
+    assert locked_shut.parent == locked and not plain.rif_module_door

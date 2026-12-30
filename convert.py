@@ -78,6 +78,16 @@ DOOR_SWITCHES = (
 # Nearly half of the doors in the shipped levels are of this kind.
 DOOR_WITHOUT_STRATEGY = (0x02, 10, 5)
 
+# Why a module with a second shape is left as it is, and the words for it.
+DOORS_LEFT = (
+    ("door with a switch of its own", "worked by a switch of their own"),
+    ("door with another behavior", "with a behavior that is not a door's"),
+    ("door with more than two shapes", "with more than two shapes"),
+    ("door without its shut shape",
+     "whose shut shape was not opened (Import Morph in BlendRIF)"),
+    ("door whose shut shape does not fit", "whose shut shape does not fit"),
+)
+
 
 def convert_objects(objects):
     """Convert `objects`; return `(done, names_kept, waiting)`.
@@ -129,7 +139,9 @@ def convert_objects(objects):
     if hiding:
         # Only a door can be open, so what any other module hides is drawn.
         by_name = {obj.name: obj for obj in objects}
-        hiders = {link.target_name for obj in objects if obj.type == "MESH"
+        # Rows of a list from the file only: a row added by hand starts as -1.
+        hiders = {link.target_name for obj in objects
+                  if obj.type == "MESH" and obj.rif_links_as_listed
                   for link in obj.rif_module_links if link.hidden_rows}
         not_a_door = sum(1 for name in hiders if name in by_name
                          and not by_name[name].rif_module_door)
@@ -267,16 +279,21 @@ def _convert_doors(objects):
     were not.
     """
     level_of = _level_of(objects)
-    # By name as it is written, and without its capitals for a name BlendRIF
-    # wrote another way. One shipped level has a "Door" and a "door".
+    # A shut shape goes to the module that has its name as it is written. Only
+    # when no module has, the capitals are left out of the comparison. One
+    # shipped level has a "Door" and a "door", and each has its own shape.
+    named = {(level_of.get(obj.name), str(obj.get("avp_tag", "")))
+             for obj in objects if obj.type == "MESH" and "avp_obj_flags" in obj}
     shut = {}
     shut_any_case = {}
     for obj in objects:
         if obj.type == "MESH" and obj.get("avp_type") == "morph":
             level = level_of.get(obj.name)
             name = str(obj.get("avp_morph_parent", ""))
-            shut.setdefault((level, name), []).append(obj)
-            shut_any_case.setdefault((level, name.lower()), []).append(obj)
+            if (level, name) in named:
+                shut.setdefault((level, name), []).append(obj)
+            else:
+                shut_any_case.setdefault((level, name.lower()), []).append(obj)
     doors = 0
     waiting = Counter()
     for obj in objects:
@@ -293,7 +310,10 @@ def _convert_doors(objects):
                 waiting["door without its shut shape"] += 1
             continue
         if "avp_strat_type" in obj and strategy != "door":
-            # A door worked by a switch of its own, or a lift.
+            # Something else moves it, and the add-on has no setting for that.
+            waiting["door with a switch of its own"
+                    if obj.get("avp_switch_kind") == "switch_door"
+                    else "door with another behavior"] += 1
             continue
         if len(shapes) > 1:
             waiting["door with more than two shapes"] += 1
@@ -493,9 +513,15 @@ def _summary(done, waiting):
                      "module you stand in is drawn. This version of BlendRIF "
                      "does not keep which modules are seen from which; a "
                      "newer one does")
-    if waiting:
+    doors_left = [f"{waiting[kind]} {words}"
+                  for kind, words in DOORS_LEFT if waiting[kind]]
+    if doors_left:
+        parts.append("Doors left as plain modules: " + ", ".join(doors_left))
+    others = sorted((kind, count) for kind, count in waiting.items()
+                    if kind not in dict(DOORS_LEFT))
+    if others:
         parts.append("Not converted: " + ", ".join(
-            f"{count} {kind}(s)" for kind, count in sorted(waiting.items())))
+            f"{count} {kind}(s)" for kind, count in others))
     return ". ".join(parts)
 
 
