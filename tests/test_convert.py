@@ -723,15 +723,26 @@ def test_convert_leaves_what_it_cannot_make_a_door_of():
     assert not done["door"], done
     assert not (bare.rif_module_door or triple.rif_module_door
                 or switched.rif_module_door)
-    assert dict(waiting) == {"door without its shut shape": 1,
+    # Other doors of the level have their shut shapes, so Import Morph was
+    # ticked and this one has none in the file.
+    assert dict(waiting) == {"door with no second shape": 1,
                              "door with more than two shapes": 1,
                              "door with a switch of its own": 1,
                              "behavior": 1}, dict(waiting)
     said = convert._summary(done, waiting)
     assert ("Doors left as plain modules: 1 worked by a switch of their own, "
-            "1 with more than two shapes, 1 whose shut shape was not opened "
-            "(Import Morph in BlendRIF)") in said, said
+            "1 with more than two shapes, 1 with a door's behavior and no "
+            "second shape in the file") in said, said
     assert "Not converted: 1 behavior(s)" in said, said
+
+    # No shut shape in the whole level: Import Morph was not ticked.
+    _clear_scene()
+    _opened_cube("Lvl_Bare", avp_obj_flags=0x200, avp_tag="Bare",
+                 avp_strat_type=50, avp_strat_name="door", avp_door_flags=0x02)
+    done, _names_kept, waiting = convert.convert_objects(
+        list(bpy.context.scene.objects))
+    assert dict(waiting) == {"door without its shut shape": 1}, dict(waiting)
+    assert "Import Morph in BlendRIF" in convert._summary(done, waiting)
 
 
 @test(order=300)

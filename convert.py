@@ -85,6 +85,8 @@ DOORS_LEFT = (
     ("door with more than two shapes", "with more than two shapes"),
     ("door without its shut shape",
      "whose shut shape was not opened (Import Morph in BlendRIF)"),
+    ("door with no second shape",
+     "with a door's behavior and no second shape in the file"),
     ("door whose shut shape does not fit", "whose shut shape does not fit"),
 )
 
@@ -298,6 +300,7 @@ def _convert_doors(objects):
                 shut.setdefault((level, name), []).append(obj)
             else:
                 shut_any_case.setdefault((level, name.lower()), []).append(obj)
+    opened = {level for level, _name in (*shut, *shut_any_case)}
     doors = 0
     waiting = Counter()
     for obj in objects:
@@ -311,7 +314,10 @@ def _convert_doors(objects):
         strategy = obj.get("avp_strat_name")
         if not shapes:
             if strategy == "door":
-                waiting["door without its shut shape"] += 1
+                # Three shipped modules have a door's strategy and one shape.
+                # Where the level has shut shapes, Import Morph was ticked.
+                waiting["door with no second shape" if level in opened
+                        else "door without its shut shape"] += 1
             continue
         if "avp_strat_type" in obj and strategy != "door":
             # Something else moves it, and the add-on has no setting for that.
