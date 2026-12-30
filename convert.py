@@ -14,9 +14,10 @@ Materials need nothing: BlendRIF already writes the texture's name into
 from collections import Counter
 
 import bpy
+from mathutils import Matrix
 
-from .placeables import (OBJECT_TYPE_MODULE, OBJECT_TYPE_NONE,
-                         OBJECT_TYPE_SIMPLE)
+from .placeables import (MARKER_PROP, OBJECT_TYPE_MODULE, OBJECT_TYPE_NONE,
+                         OBJECT_TYPE_SIMPLE, PLAYER_START_MARKER)
 from .rif import lighting as rif_lighting
 from .rif.chunks.module import (MODULE_FLAG_AIRDUCT, MODULE_FLAG_FOG,
                                 MODULE_FLAG_SKY, MODULE_FLAG_STAIRS)
@@ -71,6 +72,10 @@ def convert_objects(objects):
             if _first_time(obj, "light"):
                 _convert_light(obj)
                 done["light"] += 1
+        elif kind == "player_start":
+            if _first_time(obj, "start"):
+                _convert_player_start(obj)
+                done["start"] += 1
         elif kind is not None:
             waiting[str(kind).replace("_", " ")] += 1
     return done, names_kept, waiting
@@ -125,6 +130,18 @@ def _convert_light(obj):
     obj["rif_range"] = meters_to_rif(data.cutoff_distance)
 
 
+def _convert_player_start(obj):
+    """Make BlendRIF's arrow the marker the export looks for.
+
+    The arrow is turned the other way round as well. The file's matrix has
+    forward in its third row, and BlendRIF reads it from the third column, so
+    a start that faces left in the game faces right in the scene.
+    """
+    obj[MARKER_PROP] = PLAYER_START_MARKER
+    place, turn, size = obj.matrix_world.decompose()
+    obj.matrix_world = Matrix.LocRotScale(place, turn.inverted(), size)
+
+
 def _give_name_back(obj):
     """Give an object the name it has in the file; return False if it cannot.
 
@@ -148,7 +165,8 @@ def _summary(done, waiting):
     """Return what was converted, and what was not, in one line."""
     counts = [(done[OBJECT_TYPE_MODULE], "module"),
               (done[OBJECT_TYPE_SIMPLE], "simple object"),
-              (done["light"], "light")]
+              (done["light"], "light"),
+              (done["start"], "player start")]
     parts = ["Converted: " + (", ".join(
         f"{count} {name}" for count, name in counts if count) or "nothing new")]
     if done[OBJECT_TYPE_NONE]:
