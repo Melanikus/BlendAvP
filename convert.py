@@ -174,6 +174,11 @@ def _summary(done, waiting):
         f"{count} {name}" for count, name in counts if count) or "nothing new")]
     if done[OBJECT_TYPE_NONE]:
         parts.append(f"{done[OBJECT_TYPE_NONE]} set to No Export")
+    if done[OBJECT_TYPE_MODULE] or done[OBJECT_TYPE_SIMPLE]:
+        # Read by BlendRIF and not kept, so there is nothing to convert.
+        parts.append("Surfaces that were transparent, two-sided, unlit or "
+                     "invisible are now ordinary: set that again in Material "
+                     "Properties")
     if waiting:
         parts.append("Not converted: " + ", ".join(
             f"{count} {kind}" for kind, count in sorted(waiting.items())))
@@ -202,6 +207,6 @@ class RIF_OT_convert_objects(bpy.types.Operator):
                     f"{len(names_kept)} object(s) keep the name BlendRIF gave "
                     f"them, because their own name is taken or too long: "
                     + ", ".join(names_kept[:4]))
-        _report(self, {"WARNING"} if waiting else {"INFO"},
-                _summary(done, waiting))
+        # A warning, because every opened level loses something.
+        _report(self, {"WARNING"}, _summary(done, waiting))
         return {"FINISHED"}
