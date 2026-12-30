@@ -460,6 +460,21 @@ def test_a_module_built_later_joins_a_converted_level():
     assert len(rooms[0].rif_module_links) == 1
 
 
+@test(order=283)
+def test_a_listed_module_whose_name_ends_in_a_space_is_still_found():
+    """One shipped module has such a name, and others list it."""
+    _ensure_link_properties()
+    _ensure_module_stub_properties()
+    convert = _load_convert()
+    _clear_scene()
+    rooms = _opened_rooms([([11], [0]), ([10], [0])])
+    rooms[1]["avp_tag"] = "Gate "
+    convert.convert_objects(rooms)
+    assert rooms[1].name == "Gate ", repr(rooms[1].name)
+    assert _visible(rooms) == {"Room0": [("Gate ", 0)],
+                               "Gate ": [("Room0", 0)]}, _visible(rooms)
+
+
 @test(order=284)
 def test_convert_says_when_a_level_came_without_its_lists():
     """An older BlendRIF keeps no lists, and that is reported, not guessed."""

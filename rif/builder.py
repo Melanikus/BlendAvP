@@ -2006,8 +2006,11 @@ def _visibility_entries(obj, visibility, name_to_index, index, parents,
         return modules.build_vmdarray(
             index, _visibility_peers(obj, visibility, name_to_index, index,
                                      parents, door_peers), door_peers)
-    rows = [(name_to_index.get((link.target_name or "").strip()),
-             link.hidden_rows) for link in obj.rif_module_links]
+    # A name typed by hand may have a space too many. A name from a file may
+    # end in one that belongs to it, so the name as it is comes first.
+    rows = [(name_to_index.get(link.target_name or "", name_to_index.get(
+        (link.target_name or "").strip())), link.hidden_rows)
+            for link in obj.rif_module_links]
     # A module that is not As Listed can link to this one, and goes last.
     listed = {peer for peer, _hidden in rows}
     rows.extend((peer, -1) for peer in sorted(
