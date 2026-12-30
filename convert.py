@@ -138,6 +138,47 @@ def convert_objects(objects):
     return done, names_kept, waiting
 
 
+# What BlendRIF keeps of a level's settings on the level's main collection, and
+# the switch of the World for each.
+WORLD_SWITCHES = (
+    ("avp_env_avpenvir_stars_in_sky", "rif_stars_in_sky"),
+    ("avp_env_avpenvir_predator_grappling_hook", "rif_predator_grappling_hook"),
+    ("avp_env_avpenvir_marine_jetpack", "rif_marine_jetpack"),
+)
+SKY_COLOUR = tuple(f"avp_env_avpenvir_sky_{name}"
+                   for name in ("red", "green", "blue"))
+
+
+def convert_level_settings(scene):
+    """Give the World the sky and the abilities of the level in the scene.
+
+    The export takes them from the scene's World. Without this every opened
+    level goes out with the same dark grey sky, no stars, no grappling hook and
+    no jetpack. A World has one set of them, so with two levels in the scene
+    none is taken.
+
+    Returns True when the World was given them.
+    """
+    world = scene.world
+    levels = [main for main in scene.collection.children_recursive
+              if SKY_COLOUR[0] in main]
+    if world is None or len(levels) != 1 or not _first_time(world, "level"):
+        return False
+    level = levels[0]
+
+    def to_linear(byte):
+        """Return the colour value Blender keeps for a byte of the file."""
+        value = max(0, min(255, int(byte))) / 255.0
+        return (value / 12.92 if value <= 0.04045
+                else ((value + 0.055) / 1.055) ** 2.4)
+
+    world.rif_sky_colour = [to_linear(level.get(name, 0))
+                            for name in SKY_COLOUR]
+    for theirs, ours in WORLD_SWITCHES:
+        setattr(world, ours, bool(level.get(theirs, 0)))
+    return True
+
+
 def boxes_not_ticked(objects):
     """Return the boxes of BlendRIF that nothing in the scene came from.
 
@@ -407,6 +448,8 @@ def _summary(done, waiting):
               (done["start"], "player start(s)")]
     parts = ["Converted: " + (", ".join(
         f"{count} {name}" for count, name in counts if count) or "nothing new")]
+    if done["level settings"]:
+        parts.append("The World has the level's sky and abilities")
     if done[OBJECT_TYPE_NONE]:
         parts.append(f"{done[OBJECT_TYPE_NONE]} object(s) set to No Export")
     if done[OBJECT_TYPE_MODULE] or done[OBJECT_TYPE_SIMPLE]:
@@ -443,6 +486,8 @@ class RIF_OT_convert_objects(bpy.types.Operator):
 
         done, names_kept, waiting = convert_objects(
             list(context.scene.objects))
+        if convert_level_settings(context.scene):
+            done["level settings"] = 1
         if not done and not waiting:
             if any(CONVERTED_PROP in obj for obj in context.scene.objects):
                 _report(self, {"INFO"},

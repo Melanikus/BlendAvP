@@ -724,3 +724,52 @@ def test_convert_leaves_what_it_cannot_make_a_door_of():
     assert dict(waiting) == {"door without its shut shape": 1,
                              "door with more than two shapes": 1,
                              "behavior": 1}, dict(waiting)
+
+
+@test(order=300)
+def test_convert_gives_the_world_the_sky_and_abilities_of_the_level():
+    """The export writes them back as the file had them, and once only."""
+    operators = load_operators()
+    convert = _load_convert()
+    from rif.chunks.environment_settings import unpack_bits
+
+    for name in ("rif_stars_in_sky", "rif_predator_grappling_hook",
+                 "rif_marine_jetpack"):
+        if not hasattr(bpy.types.World, name):
+            setattr(bpy.types.World, name,
+                    bpy.props.BoolProperty(default=False))
+    if not hasattr(bpy.types.World, "rif_sky_colour"):
+        bpy.types.World.rif_sky_colour = bpy.props.FloatVectorProperty(
+            subtype="COLOR", size=3, min=0.0, max=1.0,
+            default=(0.0129, 0.0129, 0.0129))
+    _clear_scene()
+    scene = bpy.context.scene
+    scene.world = bpy.data.worlds.new("Sky")
+    level = bpy.data.collections.new("Lvl")
+    scene.collection.children.link(level)
+    level["avp_env_level_name"] = "Lvl"
+    for name, value in (("sky_red", 30), ("sky_green", 30), ("sky_blue", 60),
+                        ("stars_in_sky", 1), ("predator_grappling_hook", 1),
+                        ("marine_jetpack", 0)):
+        level[f"avp_env_avpenvir_{name}"] = value
+    try:
+        assert convert.convert_level_settings(scene)
+        settings = operators._envir_settings(bpy.context)
+        assert settings["sky_colour"] == (30, 30, 60), settings
+        bits = unpack_bits(settings["bits"])
+        assert bits["stars_in_sky"] and bits["predator_grappling_hook"], bits
+        assert not bits["marine_jetpack"], bits
+        # The user's from now on.
+        scene.world.rif_stars_in_sky = False
+        assert not convert.convert_level_settings(scene)
+        assert not scene.world.rif_stars_in_sky
+        # Two levels: whose sky would it be?
+        del scene.world[convert.CONVERTED_PROP]
+        other = bpy.data.collections.new("Other")
+        scene.collection.children.link(other)
+        other["avp_env_avpenvir_sky_red"] = 99
+        assert not convert.convert_level_settings(scene)
+    finally:
+        for collection in (level, bpy.data.collections.get("Other")):
+            if collection is not None:
+                bpy.data.collections.remove(collection)
