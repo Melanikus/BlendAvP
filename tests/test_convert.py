@@ -780,3 +780,20 @@ def test_convert_gives_the_world_the_sky_and_abilities_of_the_level():
         for collection in (level, bpy.data.collections.get("Other")):
             if collection is not None:
                 bpy.data.collections.remove(collection)
+
+
+@test(order=302)
+def test_doors_whose_names_differ_only_in_capitals_are_told_apart():
+    """Each gets its own shut shape, and a name in other capitals still fits."""
+    _ensure_door_properties()
+    convert = _load_convert()
+    _clear_scene()
+    upper, upper_shut = _opened_door("Gate")
+    lower, lower_shut = _opened_door("gate")
+    other, other_shut = _opened_door("Hatch")
+    other_shut["avp_morph_parent"] = "HATCH"
+    done, _names_kept, waiting = convert.convert_objects(
+        list(bpy.context.scene.objects))
+    assert done["door"] == 3 and not waiting, (done, waiting)
+    assert upper_shut.parent == upper and lower_shut.parent == lower
+    assert other_shut.parent == other

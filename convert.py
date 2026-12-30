@@ -267,20 +267,26 @@ def _convert_doors(objects):
     were not.
     """
     level_of = _level_of(objects)
+    # By name as it is written, and without its capitals for a name BlendRIF
+    # wrote another way. One shipped level has a "Door" and a "door".
     shut = {}
+    shut_any_case = {}
     for obj in objects:
         if obj.type == "MESH" and obj.get("avp_type") == "morph":
-            key = (level_of.get(obj.name),
-                   str(obj.get("avp_morph_parent", "")).lower())
-            shut.setdefault(key, []).append(obj)
+            level = level_of.get(obj.name)
+            name = str(obj.get("avp_morph_parent", ""))
+            shut.setdefault((level, name), []).append(obj)
+            shut_any_case.setdefault((level, name.lower()), []).append(obj)
     doors = 0
     waiting = Counter()
     for obj in objects:
         if (obj.type != "MESH" or "avp_obj_flags" not in obj
                 or obj.rif_object_type != OBJECT_TYPE_MODULE):
             continue
-        shapes = shut.get((level_of.get(obj.name),
-                           str(obj.get("avp_tag", "")).lower()), ())
+        level = level_of.get(obj.name)
+        name = str(obj.get("avp_tag", ""))
+        shapes = (shut.get((level, name))
+                  or shut_any_case.get((level, name.lower()), ()))
         strategy = obj.get("avp_strat_name")
         if not shapes:
             if strategy == "door":
