@@ -68,6 +68,35 @@ def test_convert_tells_modules_from_placed_objects_and_loose_shapes():
     print(f"    {dict(done)}")
 
 
+@test(order=274)
+def test_convert_keeps_the_brightness_and_reach_of_a_light():
+    """A converted light exports the numbers its Custom Properties came with.
+
+    BlendRIF sets 100 W for full brightness (65536) and keeps the reach as the
+    cut-off distance. The two lamps share their data, which is scaled once.
+    """
+    convert = _load_convert()
+    operators = load_operators()
+    _clear_scene()
+    data = bpy.data.lights.new("Lvl_light", "POINT")
+    data.energy = 28446 / 65536.0 * 100.0
+    data.cutoff_distance = 6.9
+    for name in ("Lvl_light_000", "Lvl_light_001"):
+        lamp = bpy.data.objects.new(name, data)
+        lamp["avp_type"] = "light"
+        bpy.context.collection.objects.link(lamp)
+    before, _skipped, _dark = operators._collect_scene_lights(bpy.context, 25.0)
+    assert before[0]["brightness"] < 4100 and before[0]["range"] == 25000, before
+
+    for _press in range(2):
+        convert.convert_objects(list(bpy.context.scene.objects))
+        lights, _skipped, _dark = operators._collect_scene_lights(
+            bpy.context, 25.0)
+        assert [(light["brightness"], light["range"]) for light in lights] \
+            == [(28446, 6900)] * 2, lights
+    print(f"    {before[0]['brightness']} -> {lights[0]['brightness']}")
+
+
 @test(order=278)
 def test_converting_again_keeps_the_users_changes():
     """The second press touches nothing it has already converted."""

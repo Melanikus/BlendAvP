@@ -17,8 +17,10 @@ import bpy
 
 from .placeables import (OBJECT_TYPE_MODULE, OBJECT_TYPE_NONE,
                          OBJECT_TYPE_SIMPLE)
+from .rif import lighting as rif_lighting
 from .rif.chunks.module import (MODULE_FLAG_AIRDUCT, MODULE_FLAG_FOG,
                                 MODULE_FLAG_SKY, MODULE_FLAG_STAIRS)
+from .rif.types import meters_to_rif
 
 # What has been converted on an object, as words with a space between. An object
 # is converted once: after that its settings are the user's, and pressing the
@@ -35,6 +37,9 @@ MODULE_SWITCHES = (
     (MODULE_FLAG_FOG, "rif_module_fog"),
 )
 
+# The Power BlendRIF gives a light of full brightness.
+IMPORTED_FULL_POWER_W = 100.0
+
 # Meshes BlendRIF makes from a shape that has no place of its own in the level:
 # the pieces of something that breaks, the open shape of a door, and shapes the
 # file only names. Exported as they are, each would stand in the level as a room.
@@ -44,9 +49,10 @@ SHAPES_WITHOUT_A_PLACE = ("fragment", "morph", "named_resource")
 def convert_objects(objects):
     """Convert `objects`; return `(done, names_kept, waiting)`.
 
-    `done` counts the objects by the type they got. `names_kept` lists the
-    objects that could not have their own name back. `waiting` counts what the
-    file had that is not converted yet, by the name BlendRIF gives it.
+    `done` counts meshes by the type they got, and the rest by what they are.
+    `names_kept` lists the objects that could not have their own name back.
+    `waiting` counts what the file had that is not converted yet, by the name
+    BlendRIF gives it.
     """
     done = Counter()
     names_kept = []
@@ -61,6 +67,10 @@ def convert_objects(objects):
                     names_kept.append(obj.name)
             if "avp_strat_type" in obj:
                 waiting["behavior"] += 1
+        elif kind == "light" and obj.type == "LIGHT":
+            if _first_time(obj, "light"):
+                _convert_light(obj)
+                done["light"] += 1
         elif kind is not None:
             waiting[str(kind).replace("_", " ")] += 1
     return done, names_kept, waiting
@@ -97,6 +107,24 @@ def _convert_type(obj, kind):
     return obj.rif_object_type
 
 
+def _convert_light(obj):
+    """Give a light the Power and the reach that export as the file had them.
+
+    The two add-ons put full brightness at a different Power, so a light left as
+    it is comes out at a seventh. The Power is scaled and not set, which keeps a
+    light the user has made brighter or darker since. Lights can share their
+    data, and that is scaled once.
+    """
+    data = obj.data
+    if _first_time(data, "light"):
+        data.energy = rif_lighting.brightness_to_power(
+            data.energy / IMPORTED_FULL_POWER_W * rif_lighting.ONE_FIXED)
+    # BlendRIF keeps the reach as the distance where Blender stops the light.
+    # The export asks for it in a Custom Property, in millimetres, and gives
+    # every light without one the same reach.
+    obj["rif_range"] = meters_to_rif(data.cutoff_distance)
+
+
 def _give_name_back(obj):
     """Give an object the name it has in the file; return False if it cannot.
 
@@ -118,8 +146,11 @@ def _give_name_back(obj):
 
 def _summary(done, waiting):
     """Return what was converted, and what was not, in one line."""
-    parts = [f"Converted {done[OBJECT_TYPE_MODULE]} module(s) and "
-             f"{done[OBJECT_TYPE_SIMPLE]} simple object(s)"]
+    counts = [(done[OBJECT_TYPE_MODULE], "module"),
+              (done[OBJECT_TYPE_SIMPLE], "simple object"),
+              (done["light"], "light")]
+    parts = ["Converted: " + (", ".join(
+        f"{count} {name}" for count, name in counts if count) or "nothing new")]
     if done[OBJECT_TYPE_NONE]:
         parts.append(f"{done[OBJECT_TYPE_NONE]} set to No Export")
     if waiting:

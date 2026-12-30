@@ -567,6 +567,17 @@ def power_to_brightness(watts: float, light_range_mm: int = None) -> int:
     return max(0, min(int(round(value)), BRIGHTNESS_CEILING))
 
 
+def brightness_to_power(brightness: float) -> float:
+    """Return the Power in watts that `power_to_brightness` turns into this.
+
+    Not held to the ceiling: a light read from a file may be stronger than the
+    export can write, and the scene should still show how strong it was.
+    """
+    distance = float(BLENDER_REFERENCE_DISTANCE_M or 1.0)
+    return (max(0.0, float(brightness)) * distance * distance
+            / _WATTS_DISTANCE_TO_BRIGHTNESS)
+
+
 def effective_brightness(watts: float, light_range_mm: int) -> int:
     """Return the brightness stored in STDLIGHT, clamped to the engine ceiling.
 
