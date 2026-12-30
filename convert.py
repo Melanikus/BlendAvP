@@ -149,13 +149,30 @@ SKY_COLOUR = tuple(f"avp_env_avpenvir_sky_{name}"
                    for name in ("red", "green", "blue"))
 
 
+def _set_general_light(world, value):
+    """Make the World's background give the general light a level had.
+
+    The export takes the general light from the World's Color and Strength.
+    Blender's own World is a grey that makes 13 of 255, and most shipped levels
+    have none at all, so a level left with it comes out brighter everywhere.
+    The file counts 256 to one step of 255.
+    """
+    tree = world.node_tree if world.use_nodes else None
+    for node in (tree.nodes if tree is not None else ()):
+        if node.type == "BACKGROUND":
+            node.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+            node.inputs["Strength"].default_value = max(
+                0, min(255, round(value / 256))) / 255.0
+            return
+
+
 def convert_level_settings(scene):
-    """Give the World the sky and the abilities of the level in the scene.
+    """Give the World the sky, the abilities and the general light of the level.
 
     The export takes them from the scene's World. Without this every opened
-    level goes out with the same dark grey sky, no stars, no grappling hook and
-    no jetpack. A World has one set of them, so with two levels in the scene
-    none is taken.
+    level goes out with the same dark grey sky, no stars, no grappling hook, no
+    jetpack and the general light of Blender's own World. A World has one set of
+    them, so with two levels in the scene none is taken.
 
     Returns True when the World was given them.
     """
@@ -176,6 +193,8 @@ def convert_level_settings(scene):
                             for name in SKY_COLOUR]
     for theirs, ours in WORLD_SWITCHES:
         setattr(world, ours, bool(level.get(theirs, 0)))
+    if "avp_env_ambience_value" in level:
+        _set_general_light(world, int(level["avp_env_ambience_value"]))
     return True
 
 
@@ -449,7 +468,8 @@ def _summary(done, waiting):
     parts = ["Converted: " + (", ".join(
         f"{count} {name}" for count, name in counts if count) or "nothing new")]
     if done["level settings"]:
-        parts.append("The World has the level's sky and abilities")
+        parts.append("The World has the level's sky, abilities and general "
+                     "light")
     if done[OBJECT_TYPE_NONE]:
         parts.append(f"{done[OBJECT_TYPE_NONE]} object(s) set to No Export")
     if done[OBJECT_TYPE_MODULE] or done[OBJECT_TYPE_SIMPLE]:

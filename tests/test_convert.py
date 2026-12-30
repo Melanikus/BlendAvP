@@ -18,6 +18,7 @@ from tests.tests_functions_library import (
     bpy,
     build_rif_level,
     load_operators,
+    rif_lighting,
     test,
 )
 
@@ -745,6 +746,7 @@ def test_convert_gives_the_world_the_sky_and_abilities_of_the_level():
     _clear_scene()
     scene = bpy.context.scene
     scene.world = bpy.data.worlds.new("Sky")
+    scene.world.use_nodes = True
     level = bpy.data.collections.new("Lvl")
     scene.collection.children.link(level)
     level["avp_env_level_name"] = "Lvl"
@@ -752,8 +754,13 @@ def test_convert_gives_the_world_the_sky_and_abilities_of_the_level():
                         ("stars_in_sky", 1), ("predator_grappling_hook", 1),
                         ("marine_jetpack", 0)):
         level[f"avp_env_avpenvir_{name}"] = value
+    # 256 to one step of 255, so this is 3.
+    level["avp_env_ambience_value"] = 655
     try:
         assert convert.convert_level_settings(scene)
+        general = rif_lighting.world_ambient_level(
+            *operators._world_color_strength(bpy.context))
+        assert general == 3, general
         settings = operators._envir_settings(bpy.context)
         assert settings["sky_colour"] == (30, 30, 60), settings
         bits = unpack_bits(settings["bits"])
