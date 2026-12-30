@@ -43,7 +43,7 @@ MODULE_SWITCHES = (
 IMPORTED_FULL_POWER_W = 100.0
 
 # Meshes BlendRIF makes from a shape that has no place of its own in the level:
-# the pieces of something that breaks, the open shape of a door, and shapes the
+# the pieces of something that breaks, the shut shape of a door, and shapes the
 # file only names. Exported as they are, each would stand in the level as a room.
 SHAPES_WITHOUT_A_PLACE = ("fragment", "morph", "named_resource")
 
@@ -181,9 +181,9 @@ def _summary(done, waiting):
         parts.append(f"{done[OBJECT_TYPE_NONE]} set to No Export")
     if done[OBJECT_TYPE_MODULE] or done[OBJECT_TYPE_SIMPLE]:
         # Read by BlendRIF and not kept, so there is nothing to convert.
-        parts.append("Surfaces that were transparent, two-sided, unlit or "
-                     "invisible are now ordinary: set that again in Material "
-                     "Properties")
+        parts.append("Surfaces that were transparent, two-sided, unlit, "
+                     "invisible or a light corona are now ordinary: set that "
+                     "again in Material Properties")
     if waiting:
         parts.append("Not converted: " + ", ".join(
             f"{count} {kind}" for kind, count in sorted(waiting.items())))

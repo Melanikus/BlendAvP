@@ -128,9 +128,9 @@ def _object_flags(data):
 def test_converted_objects_keep_who_gets_them():
     """An object goes out with the flags it came with.
 
-    0x43FC00 leaves an object out at one difficulty, and an object with 0 is
-    never made at all. The usual number would put both in every game. Flags that
-    no longer fit the type are not used.
+    0x43FC00 leaves an object out at one difficulty, and a shipped object with 0
+    is mostly in no module's list and so never seen. The usual number would put
+    both in every game. Flags that no longer fit the type are not used.
     """
     convert = _load_convert()
     _clear_scene()
