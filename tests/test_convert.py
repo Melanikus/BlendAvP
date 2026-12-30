@@ -380,7 +380,9 @@ def test_a_converted_level_draws_the_modules_its_file_lists():
     # at the fourth place, which is Room3.
     rooms = _opened_rooms([([11, 99, 12, 13, 12], [3, 0, 0, 0, 0]),
                            ([10], [0]), None, ([11], [1])])
-    convert.convert_objects(rooms)
+    done, _names_kept, waiting = convert.convert_objects(rooms)
+    said = convert._summary(done, waiting)
+    assert "behind a shut door" in said, said
 
     assert _visible(rooms) == {
         "Room0": [("Room1", 0), ("Room2", 0), ("Room3", 0), ("Room2", 0)],

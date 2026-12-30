@@ -101,9 +101,11 @@ def convert_objects(objects):
         elif kind is not None:
             waiting[str(kind).replace("_", " ")] += 1
     # A link is a name, so every object needs its own name back first.
-    without = _convert_links(objects)
+    without, hiding = _convert_links(objects)
     if without:
         waiting["module link list"] = without
+    if hiding:
+        done["hiding modules"] = hiding
     return done, names_kept, waiting
 
 
@@ -162,7 +164,8 @@ def _convert_links(objects):
 
     Returns how many modules have no list because their level was opened with a
     BlendRIF that did not keep them. A level that has lists can hold a module
-    without one: from there only the module itself is seen.
+    without one: from there only the module itself is seen. The second number is
+    how many modules see a door that hides others while it is shut.
     """
     level_of = {obj.name: main.name for main in bpy.data.collections
                 if "avp_env_level_name" in main for obj in main.all_objects}
@@ -170,7 +173,7 @@ def _convert_links(objects):
     for obj in objects:
         if obj.type == "MESH" and "avp_obj_flags" in obj and "avp_index" in obj:
             levels.setdefault(level_of.get(obj.name), []).append(obj)
-    without = 0
+    without = hiding = 0
     for meshes in levels.values():
         rooms = [obj for obj in meshes
                  if obj.rif_object_type == OBJECT_TYPE_MODULE]
@@ -181,7 +184,9 @@ def _convert_links(objects):
         for obj in rooms:
             if _first_time(obj, "links"):
                 _fill_links(obj, by_number)
-    return without
+                hiding += any(link.hidden_rows
+                              for link in obj.rif_module_links)
+    return without, hiding
 
 
 def _fill_links(obj, by_number):
@@ -282,6 +287,9 @@ def _summary(done, waiting):
         parts.append("Surfaces that were transparent, two-sided, unlit, "
                      "invisible or a light corona are now ordinary: set that "
                      "again in Material Properties")
+    if done["hiding modules"]:
+        parts.append("Doors are not converted yet, so modules behind a shut "
+                     "door are drawn as well")
     if waiting:
         parts.append("Not converted: " + ", ".join(
             f"{count} {kind}(s)" for kind, count in sorted(waiting.items())))
