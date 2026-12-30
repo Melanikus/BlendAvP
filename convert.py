@@ -29,8 +29,10 @@ from .rif.types import meters_to_rif
 # button again must not put the file's values back over them.
 CONVERTED_PROP = "rif_converted"
 
-# OBJHEAD1's flag for a module. Any other mesh in the file is a placed object.
-OBJECT_FLAG_MODULE = 0x00000200
+# OBJHEAD1's flag for a placed object. Any other mesh in the file is a module:
+# the game asks for this flag alone (`Projload.cpp`, where it counts the
+# modules), and 170 modules of the shipped levels have no flag at all.
+OBJECT_FLAG_PLACED = 0x00000400
 
 MODULE_SWITCHES = (
     (MODULE_FLAG_AIRDUCT, "rif_module_airduct"),
@@ -135,7 +137,7 @@ def _convert_type(obj, kind):
         return obj.rif_object_type
     if kind in SHAPES_WITHOUT_A_PLACE:
         obj.rif_object_type = OBJECT_TYPE_NONE
-    elif int(obj["avp_obj_flags"]) & OBJECT_FLAG_MODULE:
+    elif not int(obj["avp_obj_flags"]) & OBJECT_FLAG_PLACED:
         obj.rif_object_type = OBJECT_TYPE_MODULE
         # A Custom Property is a signed number and the air duct is the top bit,
         # so the value can be negative. The test on single bits still holds.

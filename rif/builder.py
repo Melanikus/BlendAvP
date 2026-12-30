@@ -193,6 +193,8 @@ OBJ_FLAGS = 0x00000200
 # at all. All three race bits are set because a pickup is not race-specific in
 # the shipping data.
 PLACED_OBJECT_FLAGS = 0x0000FC00
+# The one flag the game asks for to tell a placed object from a module.
+OBJECT_FLAG_PLACED = 0x00000400
 
 # The flags an object had in the file it was opened from, as a Custom Property.
 OBJECT_FLAGS_PROP = "rif_object_flags"
@@ -1943,7 +1945,8 @@ def _build_object_chunk(name, location_rif, orientation_rif,
     # (`Objsetup.cpp:2278-2280`) and at which difficulty (`:592-594`), so an
     # object from a file keeps its own. They no longer fit once the user has
     # made a module of an object, or the reverse.
-    if own_flags is not None and (int(own_flags) ^ flags) & OBJ_FLAGS == 0:
+    if (own_flags is not None
+            and (int(own_flags) ^ flags) & OBJECT_FLAG_PLACED == 0):
         flags = int(own_flags)
     obj_header = ObjectHeaderChunk(
         flags=flags,

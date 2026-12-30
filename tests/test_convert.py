@@ -80,16 +80,19 @@ def _opened_cube(name, **props):
 
 @test(order=271)
 def test_convert_tells_modules_from_placed_objects_and_loose_shapes():
-    """Bit 0x200 of OBJHEAD1's flags is a module; without it, a placed object.
+    """Bit 0x400 of OBJHEAD1's flags is a placed object; without it, a module.
 
-    A loose piece has the flags of the object it belongs to, so its type has to
-    be asked first. A mesh of the user's own has no `avp_` property and stays.
+    The game asks for that bit alone, so an object with no bit at all is a
+    module to it. A loose piece has the flags of the object it belongs to, so
+    its type has to be asked first. A mesh of the user's own has no `avp_`
+    property and stays.
     """
     convert = _load_convert()
     _clear_scene()
     room = _opened_cube("Lvl_Room", avp_obj_flags=0x300, avp_tag="Room",
                         avp_mod_flags=-0x80000000 | 0x20000000)
     crate = _opened_cube("Lvl_Crate", avp_obj_flags=0x500, avp_tag="Crate")
+    bare = _opened_cube("Lvl_Bare", avp_obj_flags=0, avp_tag="Bare")
     piece = _opened_cube("Lvl_Room_frag0", avp_obj_flags=0x300,
                          avp_tag="Room_frag0", avp_type="fragment")
     leaf = _opened_cube("Lvl_Room_morph0", avp_tag="Room_morph0",
@@ -104,10 +107,11 @@ def test_convert_tells_modules_from_placed_objects_and_loose_shapes():
     assert room.rif_module_airduct and room.rif_module_sky
     assert not room.rif_module_stairs and not room.rif_module_fog
     assert crate.rif_object_type == "SIMPLE_OBJECT", crate.rif_object_type
+    assert bare.rif_object_type == "MODULE", bare.rif_object_type
     assert piece.rif_object_type == leaf.rif_object_type == "NO_EXPORT"
     assert not own.is_property_set("rif_object_type") and own.name == "Own"
     assert chosen.rif_object_type == "NO_EXPORT", "a chosen type was replaced"
-    assert dict(done) == {"MODULE": 1, "SIMPLE_OBJECT": 1, "NO_EXPORT": 3}, done
+    assert dict(done) == {"MODULE": 2, "SIMPLE_OBJECT": 1, "NO_EXPORT": 3}, done
     assert not names_kept and not waiting, (names_kept, waiting)
     print(f"    {dict(done)}")
 
@@ -128,9 +132,10 @@ def _object_flags(data):
 def test_converted_objects_keep_who_gets_them():
     """An object goes out with the flags it came with.
 
-    0x43FC00 leaves an object out at one difficulty, and a shipped object with 0
-    is mostly in no module's list and so never seen. The usual number would put
-    both in every game. Flags that no longer fit the type are not used.
+    0x43FC00 leaves an object out at one difficulty, and the usual number
+    would put it in every game. A module that came with 0 keeps 0, and it is
+    written as a module, with no strategy of a placed object. Flags that no
+    longer fit the type are not used.
     """
     convert = _load_convert()
     _clear_scene()
@@ -143,9 +148,12 @@ def test_converted_objects_keep_who_gets_them():
     objects = [room, rack, unused, changed, own]
     convert.convert_objects(objects)
     changed.rif_object_type = own.rif_object_type = "SIMPLE_OBJECT"
-    flags = _object_flags(build_rif_level(objects, "lvl"))
+    data = build_rif_level(objects, "lvl")
+    flags = _object_flags(data)
     assert flags == {"Room": 0x300, "Rack": 0x43FC00, "Unused": 0,
                      "Changed": 0xFC00, "Own": 0xFC00}, flags
+    # One strategy for each of the three placed objects, none for the modules.
+    assert data.count(b"AVPSTRAT") == 3, data.count(b"AVPSTRAT")
 
 
 @test(order=273)
