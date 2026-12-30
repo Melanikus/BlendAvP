@@ -274,6 +274,25 @@ def test_convert_makes_the_arrow_the_player_start():
         assert (looks - Vector((-1.0, 0.0, 0.0))).length < 1e-5, looks
 
 
+@test(order=277)
+def test_convert_leaves_an_arrow_alone_that_already_faces_right():
+    """BlendRIF 1.8.10 and later turns the arrow itself, and marks it."""
+    convert = _load_convert()
+    operators = load_operators()
+    _clear_scene()
+    arrow = bpy.data.objects.new("Lvl_pstart_000", None)
+    arrow["avp_type"] = "player_start"
+    arrow["avp_forward_from_row"] = True
+    arrow.rotation_euler = (0.0, 0.0, -1.5707963)
+    bpy.context.collection.objects.link(arrow)
+    bpy.context.view_layer.update()
+    convert.convert_objects([arrow])
+    bpy.context.view_layer.update()
+    looks = (operators._resolve_player_orientation(bpy.context)
+             @ Vector((0.0, 1.0, 0.0)))
+    assert (looks - Vector((1.0, 0.0, 0.0))).length < 1e-5, looks
+
+
 @test(order=278)
 def test_converting_again_keeps_the_users_changes():
     """The second press touches nothing it has already converted."""

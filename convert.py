@@ -141,11 +141,14 @@ def _convert_light(obj):
 def _convert_player_start(obj):
     """Make BlendRIF's arrow the marker the export looks for.
 
-    The arrow is turned the other way round as well. The file's matrix has
-    forward in its third row, and BlendRIF reads it from the third column, so
-    a start that faces left in the game faces right in the scene.
+    BlendRIF up to 1.8.9 turned the arrow the other way round: the file's matrix
+    has forward in its third row, and it was read from the third column. A start
+    that faces left in the game faced right in the scene, so it is turned back.
+    Later versions turn it right and leave `avp_forward_from_row` on it.
     """
     obj[MARKER_PROP] = PLAYER_START_MARKER
+    if obj.get("avp_forward_from_row"):
+        return
     place, turn, size = obj.matrix_world.decompose()
     obj.matrix_world = Matrix.LocRotScale(place, turn.inverted(), size)
 
