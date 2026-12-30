@@ -328,6 +328,20 @@ def test_convert_reports_a_taken_name_and_what_it_leaves():
     assert waiting == {"behavior": 1, "sound": 1}, waiting
 
 
+@test(order=285)
+def test_a_decal_is_not_exported_as_a_module():
+    """BlendRIF shows each stain on a wall as a small mesh with no file flags."""
+    convert = _load_convert()
+    _clear_scene()
+    stain = _opened_cube("Lvl_decal_0000", avp_decal_id=1)
+    mine = _opened_cube("Mine")
+    done, _names_kept, waiting = convert.convert_objects([stain, mine])
+    assert stain.rif_object_type == "NO_EXPORT", stain.rif_object_type
+    assert mine.rif_object_type == "MODULE", mine.rif_object_type
+    assert waiting == {"decal": 1}, waiting
+    assert not done, done
+
+
 @test(order=287)
 def test_the_convert_button_says_what_it_found():
     """Three answers: converted, already converted, nothing from BlendRIF."""

@@ -69,6 +69,12 @@ def convert_objects(objects):
                     names_kept.append(obj.name)
             if "avp_strat_type" in obj:
                 waiting["behavior"] += 1
+        elif "avp_decal_id" in obj:
+            # A stain on a wall, shown as a small mesh of its own.
+            if (_first_time(obj, "type")
+                    and not obj.is_property_set("rif_object_type")):
+                obj.rif_object_type = OBJECT_TYPE_NONE
+            waiting["decal"] += 1
         elif kind == "light" and obj.type == "LIGHT":
             if _first_time(obj, "light"):
                 _convert_light(obj)
