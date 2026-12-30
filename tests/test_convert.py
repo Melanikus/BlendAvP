@@ -1,0 +1,103 @@
+"""Tests of Convert to AvP Objects: a level opened with BlendRIF, made ready
+to export.
+"""
+from tests.tests_functions_library import (
+    _clear_scene,
+    bpy,
+    load_operators,
+    test,
+)
+
+
+# ------------------------------------------------ convert to AvP objects
+
+def _load_convert():
+    """Return the add-on's `convert` module, with the properties it fills in."""
+    import importlib
+
+    operators = load_operators()
+    for name in ("rif_module_airduct", "rif_module_stairs", "rif_module_sky",
+                 "rif_module_fog"):
+        if not hasattr(bpy.types.Object, name):
+            setattr(bpy.types.Object, name,
+                    bpy.props.BoolProperty(default=False))
+    return importlib.import_module(f"{operators.__package__}.convert")
+
+
+def _opened_cube(name, **props):
+    """Return a cube carrying the Custom Properties BlendRIF would leave."""
+    bpy.ops.mesh.primitive_cube_add(size=1.0)
+    obj = bpy.context.active_object
+    obj.name = name
+    for key, value in props.items():
+        obj[key] = value
+    return obj
+
+
+@test(order=271)
+def test_convert_tells_modules_from_placed_objects_and_loose_shapes():
+    """Bit 0x200 of OBJHEAD1's flags is a module; without it, a placed object.
+
+    A loose piece has the flags of the object it belongs to, so its type has to
+    be asked first. A mesh of the user's own has no `avp_` property and stays.
+    """
+    convert = _load_convert()
+    _clear_scene()
+    room = _opened_cube("Lvl_Room", avp_obj_flags=0x300, avp_tag="Room",
+                        avp_mod_flags=-0x80000000 | 0x20000000)
+    crate = _opened_cube("Lvl_Crate", avp_obj_flags=0x500, avp_tag="Crate")
+    piece = _opened_cube("Lvl_Room_frag0", avp_obj_flags=0x300,
+                         avp_tag="Room_frag0", avp_type="fragment")
+    leaf = _opened_cube("Lvl_Room_morph0", avp_tag="Room_morph0",
+                        avp_type="morph")
+    own = _opened_cube("Own")
+    chosen = _opened_cube("Lvl_Chosen", avp_obj_flags=0x300)
+    chosen.rif_object_type = "NO_EXPORT"
+
+    done, names_kept, waiting = convert.convert_objects(
+        list(bpy.context.scene.objects))
+    assert room.rif_object_type == "MODULE" and room.name == "Room"
+    assert room.rif_module_airduct and room.rif_module_sky
+    assert not room.rif_module_stairs and not room.rif_module_fog
+    assert crate.rif_object_type == "SIMPLE_OBJECT", crate.rif_object_type
+    assert piece.rif_object_type == leaf.rif_object_type == "NO_EXPORT"
+    assert not own.is_property_set("rif_object_type") and own.name == "Own"
+    assert chosen.rif_object_type == "NO_EXPORT", "a chosen type was replaced"
+    assert dict(done) == {"MODULE": 1, "SIMPLE_OBJECT": 1, "NO_EXPORT": 3}, done
+    assert not names_kept and not waiting, (names_kept, waiting)
+    print(f"    {dict(done)}")
+
+
+@test(order=278)
+def test_converting_again_keeps_the_users_changes():
+    """The second press touches nothing it has already converted."""
+    convert = _load_convert()
+    _clear_scene()
+    room = _opened_cube("Lvl_Room", avp_obj_flags=0x300, avp_tag="Room",
+                        avp_mod_flags=0x20000000)
+    convert.convert_objects([room])
+    room.name = "Kitchen"
+    room.rif_module_sky = False
+    room.rif_object_type = "SIMPLE_OBJECT"
+    done, _names_kept, _waiting = convert.convert_objects([room])
+    assert not done, done
+    assert room.name == "Kitchen" and not room.rif_module_sky
+    assert room.rif_object_type == "SIMPLE_OBJECT", room.rif_object_type
+
+
+@test(order=279)
+def test_convert_reports_a_taken_name_and_what_it_leaves():
+    """A name somebody else has is reported, and so is every kind left over."""
+    convert = _load_convert()
+    _clear_scene()
+    _opened_cube("Room")
+    room = _opened_cube("Lvl_Room", avp_obj_flags=0x300, avp_tag="Room",
+                        avp_strat_type=1)
+    start = bpy.data.objects.new("Lvl_start", None)
+    start["avp_type"] = "player_start"
+    bpy.context.collection.objects.link(start)
+
+    _done, names_kept, waiting = convert.convert_objects(
+        list(bpy.context.scene.objects))
+    assert room.name == "Lvl_Room" and names_kept == ["Lvl_Room"], names_kept
+    assert waiting == {"behaviour": 1, "player start": 1}, waiting

@@ -47,6 +47,7 @@ from tests import (  # noqa: E402, F401
     test_validator_scene_scope,
     test_validator_switch_rules,
     test_validator_mission_objectives,
+    test_convert,
 )
 
 run_all = _library.run_all

@@ -86,6 +86,7 @@ from bpy.props import (
 )
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 from mathutils import Vector
+from . import convert
 from .rif.builder import (build_rif_bytes, build_rif_multi, build_rif_level,
                           _texture_animations_for, FIRST_BITMAP_INDEX)
 from .rif.chunks.environment import (
@@ -3507,6 +3508,8 @@ class RIF_MT_add_avp(bpy.types.Menu):
         # Validate comes first: it is the step that catches a level which would
         # not load, and looking at the folder is pointless before it passes.
         self.layout.separator()
+        self.layout.operator(convert.RIF_OT_convert_objects.bl_idname,
+                             icon="IMPORT")
         self.layout.operator(RIF_OT_link_modules.bl_idname, icon="LINKED")
         self.layout.separator()
         self.layout.operator(RIF_OT_validate_level.bl_idname,
@@ -3554,6 +3557,7 @@ _CLASSES = (
     RIF_OT_clear_texture_library,
     RIF_OT_audition_sound,
     RIF_OT_show_directory,
+    convert.RIF_OT_convert_objects,
     RIF_OT_link_modules,
     RIF_OT_validate_level,
     RIF_OT_open_rim_image,
