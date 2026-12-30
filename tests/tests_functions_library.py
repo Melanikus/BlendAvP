@@ -870,10 +870,13 @@ def _ensure_link_properties():
         """Stand-in for the addon's link entry, which the panel edits by name."""
 
         target_name: bpy.props.StringProperty()
+        hidden_rows: bpy.props.IntProperty(default=-1, min=-1)
 
     bpy.utils.register_class(_TestModuleLink)
     bpy.types.Object.rif_module_links = bpy.props.CollectionProperty(
         type=_TestModuleLink)
+    bpy.types.Object.rif_links_as_listed = bpy.props.BoolProperty(
+        default=False)
 
 
 def _ensure_module_stub_properties():

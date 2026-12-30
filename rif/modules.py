@@ -254,6 +254,31 @@ def build_vmdarray(self_index, visible_peers, door_peers=None):
     return [tuple(entry) for entry in entries]
 
 
+def build_listed_vmdarray(self_index, rows, door_peers):
+    """Return the VMDARRAY entries for a module whose list is kept as it is.
+
+    `rows` holds `(object_index, hidden)` in order. `object_index` is None for a
+    module that is not exported, and its row is left out. `hidden` is how many
+    of the rows after a door are skipped while it is shut, -1 for all of them.
+
+    Only a door can be open, so an entry that skips rows and is not a door would
+    hide them for good (`MODULE.C:216`). Its number is left out of the file.
+    """
+    kept = [peer is not None and peer != self_index for peer, _hidden in rows]
+    entries = []
+    for row, (peer, hidden) in enumerate(rows):
+        if not kept[row]:
+            continue
+        branch = 0
+        if peer in door_peers and hidden:
+            # The place where the game goes on, counted without the rows that
+            # are left out.
+            after = len(rows) if hidden < 0 else row + 1 + hidden
+            branch = sum(kept[:after])
+        entries.append((peer, branch, 0, 0))
+    return entries
+
+
 def build_adjmdlep(neighbour_list):
     """Return the ADJMDLEP entries for one module.
 

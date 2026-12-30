@@ -100,6 +100,10 @@ def convert_objects(objects):
                 done["start"] += 1
         elif kind is not None:
             waiting[str(kind).replace("_", " ")] += 1
+    # A link is a name, so every object needs its own name back first.
+    without = _convert_links(objects)
+    if without:
+        waiting["module link list"] = without
     return done, names_kept, waiting
 
 
@@ -147,6 +151,63 @@ def _convert_type(obj, kind):
     else:
         obj.rif_object_type = OBJECT_TYPE_SIMPLE
     return obj.rif_object_type
+
+
+def _convert_links(objects):
+    """Give each module its list of the modules seen from it.
+
+    The numbers in `avp_visible_modules` are the `avp_index` of other modules
+    of the same level, and two levels in one scene use the same numbers. The
+    main collection of a level carries its name, and that tells them apart.
+
+    Returns how many modules have no list because their level was opened with a
+    BlendRIF that did not keep them. A level that has lists can hold a module
+    without one: from there only the module itself is seen.
+    """
+    level_of = {obj.name: main.name for main in bpy.data.collections
+                if "avp_env_level_name" in main for obj in main.all_objects}
+    levels = {}
+    for obj in objects:
+        if obj.type == "MESH" and "avp_obj_flags" in obj and "avp_index" in obj:
+            levels.setdefault(level_of.get(obj.name), []).append(obj)
+    without = 0
+    for meshes in levels.values():
+        rooms = [obj for obj in meshes
+                 if obj.rif_object_type == OBJECT_TYPE_MODULE]
+        if not any("avp_visible_modules" in obj for obj in rooms):
+            without += len(rooms)
+            continue
+        by_number = {int(obj["avp_index"]): obj for obj in meshes}
+        for obj in rooms:
+            if _first_time(obj, "links"):
+                _fill_links(obj, by_number)
+    return without
+
+
+def _fill_links(obj, by_number):
+    """Fill one module's Links from its Custom Properties, unless it has some.
+
+    The file says at a door where in the list the game goes on while that door
+    is shut. A place in the list is wrong as soon as a row is added above it, so
+    the row keeps how many rows are skipped instead.
+    """
+    if len(obj.rif_module_links):
+        return
+    obj.rif_links_as_listed = True
+    seen = [by_number.get(int(number))
+            for number in obj.get("avp_visible_modules", ())]
+    go_on = [int(place) for place in obj.get("avp_visible_branches", ())]
+    for row, other in enumerate(seen):
+        if other is None:
+            continue
+        link = obj.rif_module_links.add()
+        link.target_name = other.name
+        place = go_on[row] if row < len(go_on) else 0
+        if place >= len(seen):
+            link.hidden_rows = -1
+        else:
+            link.hidden_rows = sum(
+                peer is not None for peer in seen[row + 1:place])
 
 
 def _convert_light(obj):

@@ -121,6 +121,8 @@ def _visibility_link_problems(context, objs, hierarchy):
             if not name:
                 continue
             if name in seen:
+                if getattr(obj, "rif_links_as_listed", False):
+                    continue
                 problems.append(
                     f"{obj.name!r} lists {name!r} twice. The file would carry a "
                     f"duplicate entry, which retail also does, so this is tidying "

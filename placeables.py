@@ -238,6 +238,12 @@ class RIF_ModuleLink(bpy.types.PropertyGroup):
             "Name of the module to link to. The engine matches on an id "
             "derived from the name, so renaming that object breaks the link"),
         default="")
+    hidden_rows: bpy.props.IntProperty(
+        name="Hidden",
+        description=(
+            "For a door: how many of the rows below it are not drawn while it "
+            "is shut. -1 is all of them"),
+        default=-1, min=-1)
 
 
 def _uv_layer_by_name(mesh, name):
@@ -2600,11 +2606,14 @@ class RIF_PT_module(bpy.types.Panel):
             for index, link in enumerate(obj.rif_module_links):
                 row = box.row(align=True)
                 row.prop(link, "target_name", text=f"Module {index + 1}")
+                if obj.rif_links_as_listed:
+                    row.prop(link, "hidden_rows")
             row = box.row(align=True)
             row.operator("rif.module_link_add", icon="ADD")
             row.operator("rif.module_link_auto", icon="SNAP_ON")
             row.operator("rif.module_link_remove", icon="REMOVE")
-            if not len(obj.rif_module_links):
+            box.prop(obj, "rif_links_as_listed")
+            if not len(obj.rif_module_links) and not obj.rif_links_as_listed:
                 box.label(text="Used when Link Mode is By List", icon="INFO")
 
 
@@ -5370,6 +5379,13 @@ def register_placeables():
             "Modules this one is linked to, used when Link Mode is By List. A "
             "link is mutual: the engine derives the visibility graph from the "
             "tree, so a one-sided entry still joins both ways"))
+    bpy.types.Object.rif_links_as_listed = bpy.props.BoolProperty(
+        name="As Listed",
+        description=(
+            "Export these links just as they stand here, in any Link Mode: in "
+            "this order, and only from this module to the others. Convert to "
+            "AvP Objects turns this on"),
+        default=False)
     # Same reason: RIF_AnimFrame has no rna type until it is registered.
     bpy.types.Material.rif_anim_frames = bpy.props.CollectionProperty(
         type=RIF_AnimFrame,
@@ -5558,6 +5574,7 @@ def unregister_placeables():
     del bpy.types.Object.rif_light_indestructible
     del bpy.types.Object.rif_light_mass
     del bpy.types.Object.rif_ai_master
+    del bpy.types.Object.rif_links_as_listed
     del bpy.types.Object.rif_module_airduct
     del bpy.types.Object.rif_module_stairs
     del bpy.types.Object.rif_video_screen

@@ -6,7 +6,10 @@ import struct
 from mathutils import Matrix, Vector
 
 from tests.tests_functions_library import (
+    _all_chunk_payloads,
     _clear_scene,
+    _ensure_link_properties,
+    _ensure_module_stub_properties,
     _find_chunk,
     _make_cube,
     _read_i32,
@@ -334,6 +337,137 @@ def test_convert_reports_a_taken_name_and_what_it_leaves():
         list(bpy.context.scene.objects))
     assert room.name == "Lvl_Room" and names_kept == ["Lvl_Room"], names_kept
     assert waiting == {"behavior": 1, "sound": 1}, waiting
+
+
+def _opened_rooms(seen):
+    """Return cubes as BlendRIF leaves modules, one per (modules, branches)."""
+    rooms = []
+    for number, lists in enumerate(seen):
+        room = _opened_cube(f"Lvl_Room{number}", avp_obj_flags=0x200,
+                            avp_tag=f"Room{number}", avp_index=number + 10)
+        if lists:
+            room["avp_visible_modules"], room["avp_visible_branches"] = lists
+        rooms.append(room)
+    return rooms
+
+
+def _visible(objs, mode="OUTLINER"):
+    """Return {name: [(name, branch), ...] or None} as an export writes it."""
+    operators = load_operators()
+    data = build_rif_level(objs, "lvl",
+                           visibility=operators._visibility_links(objs, mode))
+    result = {}
+    lists = iter(_all_chunk_payloads(data, "VMDARRAY"))
+    for obj, module in zip(objs, _all_chunk_payloads(data, "MODULEDT")):
+        result[obj.name] = None
+        if b"VMDARRAY" in module:
+            payload = next(lists)
+            rows = [struct.unpack_from("<2i", payload, 4 + 16 * row)
+                    for row in range(struct.unpack_from("<i", payload)[0])]
+            result[obj.name] = [(objs[peer].name, branch)
+                                for peer, branch in rows]
+    return result
+
+
+@test(order=280)
+def test_a_converted_level_draws_the_modules_its_file_lists():
+    """Same modules, same order, one way only, and none for a lone module."""
+    _ensure_link_properties()
+    _ensure_module_stub_properties()
+    convert = _load_convert()
+    _clear_scene()
+    # Module 99 is not in the file. The door is Room1: shut, the game goes on
+    # at the fourth place, which is Room3.
+    rooms = _opened_rooms([([11, 99, 12, 13, 12], [3, 0, 0, 0, 0]),
+                           ([10], [0]), None, ([11], [1])])
+    convert.convert_objects(rooms)
+
+    assert _visible(rooms) == {
+        "Room0": [("Room1", 0), ("Room2", 0), ("Room3", 0), ("Room2", 0)],
+        "Room1": [("Room0", 0)], "Room2": None, "Room3": [("Room1", 0)]}
+    # Until Room1 is a door nothing can open it, so it must not hide anything.
+    rooms[1].rif_module_door = True
+    listed = _visible(rooms)
+    print(f"    {listed}")
+    assert listed["Room0"] == [("Room1", 2), ("Room2", 0), ("Room3", 0),
+                               ("Room2", 0)], listed
+    assert listed["Room3"] == [("Room1", 1)], listed
+
+
+@test(order=281)
+def test_two_opened_levels_keep_their_links_apart():
+    """Both levels count their modules from the same number.
+
+    BlendRIF spreads one level over several collections inside its main one, so
+    a door does not share a collection with the rooms beside it.
+    """
+    _ensure_link_properties()
+    _ensure_module_stub_properties()
+    convert = _load_convert()
+    _clear_scene()
+    levels = []
+    for name in ("First", "Second"):
+        main = bpy.data.collections.new(name)
+        main["avp_env_level_name"] = name
+        bpy.context.scene.collection.children.link(main)
+        rooms = _opened_rooms([([11], [0]), ([10], [0])])
+        for kind, room in zip(("Shapes", "Doors"), rooms):
+            room["avp_tag"] = name + kind
+            part = bpy.data.collections.new(name + kind)
+            main.children.link(part)
+            for old in list(room.users_collection):
+                old.objects.unlink(room)
+            part.objects.link(room)
+        levels.extend(rooms)
+    try:
+        convert.convert_objects(levels)
+        found = {room.name: [link.target_name for link in room.rif_module_links]
+                 for room in levels}
+    finally:
+        for name in ("First", "Second"):
+            for part in ("Shapes", "Doors", ""):
+                bpy.data.collections.remove(bpy.data.collections[name + part])
+    assert found == {"FirstShapes": ["FirstDoors"],
+                     "FirstDoors": ["FirstShapes"],
+                     "SecondShapes": ["SecondDoors"],
+                     "SecondDoors": ["SecondShapes"]}, found
+
+
+@test(order=282)
+def test_a_module_built_later_joins_a_converted_level():
+    """A link from a new module goes both ways, and hides nothing it should not."""
+    _ensure_link_properties()
+    _ensure_module_stub_properties()
+    convert = _load_convert()
+    _clear_scene()
+    rooms = _opened_rooms([([11, 12], [1, 0]), ([10], [0]), ([10], [0])])
+    rooms[1].rif_module_door = True
+    convert.convert_objects(rooms)
+    new = _opened_cube("New")
+    new.rif_module_links.add().target_name = "Room0"
+
+    listed = _visible(rooms + [new], "LIST")
+    print(f"    {listed}")
+    assert listed["Room0"] == [("Room1", 0), ("Room2", 0), ("New", 0)], listed
+    assert listed["New"] == [("Room0", 0)], listed
+    assert listed["Room1"] == [("Room0", 0)], listed
+
+    # A list the user has changed is not filled in again.
+    rooms[0].rif_module_links.remove(0)
+    convert.convert_objects(rooms)
+    assert len(rooms[0].rif_module_links) == 1
+
+
+@test(order=284)
+def test_convert_says_when_a_level_came_without_its_lists():
+    """An older BlendRIF keeps no lists, and that is reported, not guessed."""
+    _ensure_link_properties()
+    convert = _load_convert()
+    _clear_scene()
+    rooms = _opened_rooms([None, None])
+    _done, _names_kept, waiting = convert.convert_objects(rooms)
+    assert waiting == {"module link list": 2}, waiting
+    assert not any(room.rif_links_as_listed for room in rooms)
 
 
 @test(order=285)

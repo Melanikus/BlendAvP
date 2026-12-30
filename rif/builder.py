@@ -794,9 +794,8 @@ def build_rif_level(objects, level_name, texture_paths=None, texture_sizes=None,
             # ADJMDLEP is the separate AI graph, built from which module boxes
             # actually meet. Without it NPCs have no path anywhere.
             module_data = {
-                "vmdarray": modules.build_vmdarray(
-                    i, _visibility_peers(obj, visibility, name_to_index, i,
-                                         parents, door_peers), door_peers),
+                "vmdarray": _visibility_entries(
+                    obj, visibility, name_to_index, i, parents, door_peers),
                 "adjmdlep": modules.build_adjmdlep(
                     module_neighbours.get(i, [])),
                 "modacous": (-1, -1.0, 0),
@@ -2000,6 +1999,23 @@ def _build_object_chunk(name, location_rif, orientation_rif,
     return ObjectChunk(children)
 
 
+def _visibility_entries(obj, visibility, name_to_index, index, parents,
+                        door_peers):
+    """Return the VMDARRAY entries of one module, or None for no list at all."""
+    if not getattr(obj, "rif_links_as_listed", False):
+        return modules.build_vmdarray(
+            index, _visibility_peers(obj, visibility, name_to_index, index,
+                                     parents, door_peers), door_peers)
+    rows = [(name_to_index.get((link.target_name or "").strip()),
+             link.hidden_rows) for link in obj.rif_module_links]
+    # A module that is not As Listed can link to this one, and goes last.
+    listed = {peer for peer, _hidden in rows}
+    rows.extend((peer, -1) for peer in sorted(
+        name_to_index[name] for name in (visibility or {}).get(obj.name, ())
+        if name in name_to_index) if peer not in listed)
+    return modules.build_listed_vmdarray(index, rows, door_peers) or None
+
+
 def _visibility_peers(obj, visibility, name_to_index, index, parents,
                       door_peers):
     """Return the modules this one can see, by index.
@@ -2121,8 +2137,10 @@ def _build_module_data(spec):
     children = [
         AdjacentModuleEntryPointsChunk(spec.get("adjmdlep", [])),
         ModuleAcousticsChunk(*spec.get("modacous", (-1, -1.0, 0))),
-        VModuleArrayChunk(spec.get("vmdarray", [])),
     ]
+    # Without the chunk the loader gives a module a list with only itself.
+    if spec.get("vmdarray", []) is not None:
+        children.append(VModuleArrayChunk(spec.get("vmdarray", [])))
     cluster = spec.get("ai_cluster")
     if cluster == "master":
         children.append(AIModuleMasterChunk())
