@@ -63,6 +63,22 @@ BOXES_OFF_BY_DEFAULT = (
 )
 
 
+# The bits of a door's strategy (`DoorFlags`), and the switch for each.
+DOOR_SWITCHES = (
+    (0x01, "rif_module_door_locked"),
+    (0x02, "rif_module_door_proximity"),
+    (0x04, "rif_module_door_open"),
+    (0x08, "rif_module_door_lift"),
+    (0x10, "rif_module_door_horizontal"),
+)
+
+# What the game gives a module that has a second shape and no strategy
+# (`Objsetup.cpp`, where `add_prox_door` is called without one): it opens when
+# somebody comes near, takes a second to open and half a second to shut.
+# Nearly half of the doors in the shipped levels are of this kind.
+DOOR_WITHOUT_STRATEGY = (0x02, 10, 5)
+
+
 def convert_objects(objects):
     """Convert `objects`; return `(done, names_kept, waiting)`.
 
@@ -82,7 +98,7 @@ def convert_objects(objects):
                 done[_convert_type(obj, kind)] += 1
                 if not _give_name_back(obj):
                     names_kept.append(obj.name)
-            if "avp_strat_type" in obj:
+            if "avp_strat_type" in obj and obj.get("avp_strat_name") != "door":
                 waiting["behavior"] += 1
         elif "avp_decal_id" in obj:
             # A stain on a wall, shown as a small mesh of its own.
@@ -106,8 +122,19 @@ def convert_objects(objects):
     _convert_ai_groups(levels)
     if without:
         waiting["module link list"] = without
+    doors, not_doors = _convert_doors(objects)
+    if doors:
+        done["door"] = doors
+    waiting.update(not_doors)
     if hiding:
-        done["hiding modules"] = hiding
+        # Only a door can be open, so what any other module hides is drawn.
+        by_name = {obj.name: obj for obj in objects}
+        hiders = {link.target_name for obj in objects if obj.type == "MESH"
+                  for link in obj.rif_module_links if link.hidden_rows}
+        not_a_door = sum(1 for name in hiders if name in by_name
+                         and not by_name[name].rif_module_door)
+        if not_a_door:
+            done["hiding modules"] = not_a_door
     return done, names_kept, waiting
 
 
@@ -157,6 +184,79 @@ def _convert_type(obj, kind):
     return obj.rif_object_type
 
 
+def _level_of(objects):
+    """Return `{object name: the name of its level's main collection}`.
+
+    Two levels in one scene use the same names and numbers. The main
+    collection of a level carries its name, and that tells them apart.
+    """
+    return {obj.name: main.name for main in bpy.data.collections
+            if "avp_env_level_name" in main for obj in main.all_objects}
+
+
+def _convert_doors(objects):
+    """Make a door of every module that has a second shape.
+
+    In the file a door is a module with two shapes. Its own shape is the door
+    open. The second is the door shut, and BlendRIF opens it as a mesh of its
+    own when Import Morph is ticked, in the same place and with the same
+    corners. That mesh becomes the child the export writes back as the second
+    shape, and the module gets the Door switch with what its strategy says.
+
+    Returns how many doors were made, and a count by reason of the doors that
+    were not.
+    """
+    level_of = _level_of(objects)
+    shut = {}
+    for obj in objects:
+        if obj.type == "MESH" and obj.get("avp_type") == "morph":
+            key = (level_of.get(obj.name),
+                   str(obj.get("avp_morph_parent", "")).lower())
+            shut.setdefault(key, []).append(obj)
+    doors = 0
+    waiting = Counter()
+    for obj in objects:
+        if (obj.type != "MESH" or "avp_obj_flags" not in obj
+                or obj.rif_object_type != OBJECT_TYPE_MODULE):
+            continue
+        shapes = shut.get((level_of.get(obj.name),
+                           str(obj.get("avp_tag", "")).lower()), ())
+        strategy = obj.get("avp_strat_name")
+        if not shapes:
+            if strategy == "door":
+                waiting["door without its shut shape"] += 1
+            continue
+        if "avp_strat_type" in obj and strategy != "door":
+            # A door worked by a switch of its own, or a lift.
+            continue
+        if len(shapes) > 1:
+            waiting["door with more than two shapes"] += 1
+            continue
+        if not _first_time(obj, "door"):
+            continue
+        leaf = shapes[0]
+        if (len(leaf.data.vertices) != len(obj.data.vertices)
+                or any(child.type == "MESH" for child in obj.children)):
+            waiting["door whose shut shape does not fit"] += 1
+            continue
+        flags, opens, shuts = DOOR_WITHOUT_STRATEGY
+        if strategy == "door":
+            flags = int(obj.get("avp_door_flags", 0))
+            opens = int(obj.get("avp_door_time_open", 0))
+            shuts = int(obj.get("avp_door_time_close", 0))
+        obj.rif_module_door = True
+        for flag, name in DOOR_SWITCHES:
+            setattr(obj, name, bool(flags & flag))
+        # The file counts in tenths of a second.
+        obj.rif_module_door_open_seconds = opens / 10.0
+        obj.rif_module_door_close_seconds = shuts / 10.0
+        place = leaf.matrix_world.copy()
+        leaf.parent = obj
+        leaf.matrix_world = place
+        doors += 1
+    return doors, waiting
+
+
 def _meshes_by_level(objects):
     """Return the meshes that stand in the file, as one list for each level.
 
@@ -164,8 +264,7 @@ def _meshes_by_level(objects):
     numbers. The main collection of a level carries its name, and that tells
     them apart.
     """
-    level_of = {obj.name: main.name for main in bpy.data.collections
-                if "avp_env_level_name" in main for obj in main.all_objects}
+    level_of = _level_of(objects)
     levels = {}
     for obj in objects:
         if obj.type == "MESH" and "avp_obj_flags" in obj and "avp_index" in obj:
@@ -302,6 +401,7 @@ def _give_name_back(obj):
 def _summary(done, waiting):
     """Return what was converted, and what was not, in one line."""
     counts = [(done[OBJECT_TYPE_MODULE], "module(s)"),
+              (done["door"], "door(s)"),
               (done[OBJECT_TYPE_SIMPLE], "simple object(s)"),
               (done["light"], "light(s)"),
               (done["start"], "player start(s)")]
@@ -316,8 +416,9 @@ def _summary(done, waiting):
                      "invisible or a light corona are now ordinary: set that "
                      "again in Material Properties")
     if done["hiding modules"]:
-        parts.append("Doors are not converted yet, so modules behind a shut "
-                     "door are drawn as well")
+        parts.append(f"{done['hiding modules']} module(s) hide others in the "
+                     "file and are not doors here, so the modules behind "
+                     "them are drawn as well")
     if waiting["module link list"]:
         parts.append("The modules are NOT linked, so in the game only the "
                      "module you stand in is drawn. This version of BlendRIF "
