@@ -8,11 +8,13 @@ from mathutils import Matrix, Vector
 from tests.tests_functions_library import (
     _all_chunk_payloads,
     _clear_scene,
+    _cubes_at,
     _ensure_link_properties,
     _ensure_module_stub_properties,
     _find_chunk,
     _make_cube,
     _read_i32,
+    _vmdarray_peers,
     bpy,
     build_rif_level,
     load_operators,
@@ -473,6 +475,30 @@ def test_a_listed_module_whose_name_ends_in_a_space_is_still_found():
     assert rooms[1].name == "Gate ", repr(rooms[1].name)
     assert _visible(rooms) == {"Room0": [("Gate ", 0)],
                                "Gate ": [("Room0", 0)]}, _visible(rooms)
+
+
+@test(order=290)
+def test_an_as_listed_module_leaves_out_what_is_not_a_module():
+    """A Simple Object that an As Listed list names is not written into it.
+
+    The loader skips an entry that names no module (`Projload.cpp:2336-2338`),
+    and the rows after a door are counted without it.
+    """
+    _ensure_link_properties()
+    operators = load_operators()
+    first, second, crate = _cubes_at(
+        [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 0.0)])
+    crate.scale = (0.2, 0.2, 0.2)
+    crate.rif_object_type = "SIMPLE_OBJECT"
+    first.rif_links_as_listed = True
+    for name in (crate.name, second.name):
+        first.rif_module_links.add().target_name = name
+    second.rif_module_links.add().target_name = first.name
+    bpy.context.view_layer.update()
+    objs = [first, second, crate]
+    data = build_rif_level(
+        objs, "lvl", visibility=operators._visibility_links(objs, "LIST"))
+    assert _vmdarray_peers(data) == [[1], [0]], _vmdarray_peers(data)
 
 
 @test(order=284)
