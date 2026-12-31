@@ -238,6 +238,8 @@ class RIF_ModuleLink(bpy.types.PropertyGroup):
             "Name of the module to link to. The engine matches on an id "
             "derived from the name, so renaming that object breaks the link"),
         default="")
+    # Not on the panel: Convert to AvP Objects fills it from the opened level,
+    # and the export writes it back for a list that is As Listed.
     hidden_rows: bpy.props.IntProperty(
         name="Hidden",
         description=(
@@ -2606,8 +2608,6 @@ class RIF_PT_module(bpy.types.Panel):
             for index, link in enumerate(obj.rif_module_links):
                 row = box.row(align=True)
                 row.prop(link, "target_name", text=f"Module {index + 1}")
-                if obj.rif_links_as_listed:
-                    row.prop(link, "hidden_rows")
             row = box.row(align=True)
             row.operator("rif.module_link_add", icon="ADD")
             row.operator("rif.module_link_auto", icon="SNAP_ON")
