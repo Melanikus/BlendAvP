@@ -270,10 +270,10 @@ class RIF_OT_export(bpy.types.Operator, ExportHelper):
             "How the light stored on the walls is worked out from the lights "
             "in the scene"),
         items=(
-            ("GAME", "As the Game Lights Moving Things",
+            ("GAME", "Game",
              "The sum the game uses for things that move. What this add-on "
              "has written so far"),
-            ("EDITOR", "As the Original Editor",
+            ("EDITOR", "Original Editor",
              "The sum the original level editor used for the walls of the "
              "shipped levels: a light fades along a curve, and a surface "
              "turned away from it gets none. A level opened from the game "
