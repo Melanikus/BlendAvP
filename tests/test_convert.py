@@ -477,6 +477,32 @@ def test_a_listed_module_whose_name_ends_in_a_space_is_still_found():
                                "Gate ": [("Room0", 0)]}, _visible(rooms)
 
 
+@test(order=291)
+def test_the_modules_of_an_ai_group_stay_together():
+    """The file keeps the number of the head; the export needs its name."""
+    _ensure_link_properties()
+    _ensure_module_stub_properties()
+    convert = _load_convert()
+    _clear_scene()
+    rooms = _opened_rooms([None] * 4)
+    rooms[2]["avp_aimod_master"] = True
+    rooms[0]["avp_aimod_slave"] = 12
+    rooms[1]["avp_aimod_slave"] = 12
+    # A placed object can carry the number too, and the game does not read it.
+    rooms[3]["avp_aimod_slave"] = 12
+    rooms[3]["avp_obj_flags"] = 0x400
+    convert.convert_objects(rooms)
+    assert [room.rif_ai_master for room in rooms] == ["Room2", "Room2", "", ""]
+    data = build_rif_level(rooms[:3], "lvl")
+    assert len(_all_chunk_payloads(data, "AIMODMAS")) == 1
+    assert _all_chunk_payloads(data, "AIMODSLA") == [struct.pack("<i", 2)] * 2
+
+    # A module the user takes out of the group is not put back.
+    rooms[0].rif_ai_master = ""
+    convert.convert_objects(rooms)
+    assert rooms[0].rif_ai_master == ""
+
+
 @test(order=290)
 def test_an_as_listed_module_leaves_out_what_is_not_a_module():
     """A Simple Object that an As Listed list names is not written into it.

@@ -101,7 +101,9 @@ def convert_objects(objects):
         elif kind is not None:
             waiting[str(kind).replace("_", " ")] += 1
     # A link is a name, so every object needs its own name back first.
-    without, hiding = _convert_links(objects)
+    levels = _meshes_by_level(objects)
+    without, hiding = _convert_links(levels)
+    _convert_ai_groups(levels)
     if without:
         waiting["module link list"] = without
     if hiding:
@@ -155,17 +157,12 @@ def _convert_type(obj, kind):
     return obj.rif_object_type
 
 
-def _convert_links(objects):
-    """Give each module its list of the modules seen from it.
+def _meshes_by_level(objects):
+    """Return the meshes that stand in the file, as one list for each level.
 
-    The numbers in `avp_visible_modules` are the `avp_index` of other modules
-    of the same level, and two levels in one scene use the same numbers. The
-    main collection of a level carries its name, and that tells them apart.
-
-    Returns how many modules have no list because their level was opened with a
-    BlendRIF that did not keep them. A level that has lists can hold a module
-    without one: from there only the module itself is seen. The second number is
-    how many modules see a door that hides others while it is shut.
+    They name each other by `avp_index`, and two levels in one scene use the same
+    numbers. The main collection of a level carries its name, and that tells
+    them apart.
     """
     level_of = {obj.name: main.name for main in bpy.data.collections
                 if "avp_env_level_name" in main for obj in main.all_objects}
@@ -173,8 +170,22 @@ def _convert_links(objects):
     for obj in objects:
         if obj.type == "MESH" and "avp_obj_flags" in obj and "avp_index" in obj:
             levels.setdefault(level_of.get(obj.name), []).append(obj)
+    return list(levels.values())
+
+
+def _convert_links(levels):
+    """Give each module its list of the modules seen from it.
+
+    The numbers in `avp_visible_modules` are the `avp_index` of other modules
+    of the same level.
+
+    Returns how many modules have no list because their level was opened with a
+    BlendRIF that did not keep them. A level that has lists can hold a module
+    without one: from there only the module itself is seen. The second number is
+    how many modules see a door that hides others while it is shut.
+    """
     without = hiding = 0
-    for meshes in levels.values():
+    for meshes in levels:
         rooms = [obj for obj in meshes
                  if obj.rif_object_type == OBJECT_TYPE_MODULE]
         if not any("avp_visible_modules" in obj for obj in rooms):
@@ -213,6 +224,22 @@ def _fill_links(obj, by_number):
         else:
             link.hidden_rows = sum(
                 peer is not None for peer in seen[row + 1:place])
+
+
+def _convert_ai_groups(levels):
+    """Put the modules that are one place to the AI together again.
+
+    The file marks one module as the head, and each other module of the group
+    keeps the head's number. Here it keeps the head's name, in Cluster Head.
+    """
+    for meshes in levels:
+        heads = {int(obj["avp_index"]): obj for obj in meshes
+                 if "avp_aimod_master" in obj}
+        for obj in meshes:
+            head = heads.get(int(obj.get("avp_aimod_slave", -1)))
+            if (head is not None and obj.rif_object_type == OBJECT_TYPE_MODULE
+                    and _first_time(obj, "group") and not obj.rif_ai_master):
+                obj.rif_ai_master = head.name
 
 
 def _convert_light(obj):
