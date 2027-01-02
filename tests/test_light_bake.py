@@ -3,6 +3,7 @@
 import math
 
 from tests.tests_functions_library import (
+    _ensure_trigger_properties,
     _find_chunk,
     _make_cube,
     _read_i32,
@@ -10,6 +11,7 @@ from tests.tests_functions_library import (
     bpy,
     build_rif_level,
     load_operators,
+    load_package_module,
     rif_lighting,
     test,
 )
@@ -237,3 +239,45 @@ def test_one_light_gives_a_corner_at_most_its_full_colour():
     both, = rif_lighting.bake_vertex_intensities(
         [(0, 0, -100)], [(0.0, 0.0, 1.0)], [strong, strong])
     assert both == 0xFF8040, hex(both)
+
+
+@test(order=267)
+def test_bake_counts_a_lamp_object_only_when_the_file_says_so():
+    """A lamp on an object is stored on the walls only without the 0x40 mark.
+
+    It then always has the soft angle and the straight fade, whatever its own
+    flags say. A lamp made in Blender shines while the game runs, so its light
+    is not stored.
+    """
+    _ensure_trigger_properties()
+    operators = load_operators()
+    wall = _make_cube()
+    bpy.ops.mesh.primitive_cube_add(size=0.2, location=(0.0, 0.0, 2.0))
+    lamp = bpy.context.active_object
+    lamp.rif_placed_light = True
+    lamp.rif_light_colour = (1.0, 0.5, 0.0)
+    lamp.rif_light_brightness = 0.5
+    lamp.rif_light_range = 6.0
+    bpy.context.view_layer.update()
+
+    made_here = operators._collect_object_lamps([wall, lamp])
+    dark, = operators._bake_object_lights([wall], made_here, 0)
+    assert set(dark) == {0}, [hex(value) for value in dark]
+
+    lamp["rif_light_engine_flags"] = 0x807
+    lamp["rif_light_local_flags"] = 0x10
+    from_file = operators._collect_object_lamps([wall, lamp])
+    lit, = operators._bake_object_lights([wall], from_file, 0)
+    vertices, normals = operators._object_world_geometry(wall)
+    assert lit == rif_lighting.bake_vertex_intensities(vertices, normals, [{
+        "location": (0, -2000, 0), "range": 6000, "colour": 0xFF8000,
+        "brightness": rif_lighting.ONE_FIXED // 2,
+        "engine_flags": 0x807 | rif_lighting.LIGHT_FLAG_SOFT_ANGLE
+        | rif_lighting.LIGHT_FLAG_RANGE_LINEAR}]), [hex(v) for v in lit]
+    assert max(lit) > 0, lit
+
+    # The file gets the lamp with the two flag numbers it came with.
+    builder = load_package_module("rif.builder")
+    chunk = builder._placed_light_for(lamp)
+    assert chunk.engine_light_flags == 0x807, hex(chunk.engine_light_flags)
+    assert chunk.local_light_flags == 0x10, hex(chunk.local_light_flags)

@@ -1632,7 +1632,8 @@ def _placed_light_for(obj):
     if not getattr(obj, "rif_placed_light", False):
         return None
 
-    from .chunks.light import (PLACED_LIGHT_FLAG_ON,
+    from .chunks.light import (DEFAULT_ENGINE_FLAGS, DEFAULT_LOCAL_FLAGS,
+                               PLACED_LIGHT_FLAG_ON,
                                PLACED_LIGHT_FLAG_SWAP_COLOUR,
                                PlacedLightChunk, pack_colour)
 
@@ -1650,6 +1651,11 @@ def _placed_light_for(obj):
         range_mm=int(round(getattr(obj, "rif_light_range", 10.0) * 1000.0)),
         up_colour=pack_colour(*(int(round(c * 255)) for c in up)),
         down_colour=pack_colour(*(int(round(c * 255)) for c in down)),
+        # A lamp opened from a level keeps the two flag numbers of its file.
+        engine_light_flags=int(obj.get("rif_light_engine_flags",
+                                       DEFAULT_ENGINE_FLAGS)),
+        local_light_flags=int(obj.get("rif_light_local_flags",
+                                      DEFAULT_LOCAL_FLAGS)),
         fade_up_ms=getattr(obj, "rif_light_fade_up_ms", 0),
         fade_down_ms=getattr(obj, "rif_light_fade_down_ms", 0),
         up_ms=getattr(obj, "rif_light_on_ms", 0),

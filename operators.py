@@ -497,7 +497,9 @@ class RIF_OT_export(bpy.types.Operator, ExportHelper):
         # Placed objects are lit too: without their share the pickups and
         # levers come out with no SHPVTINT and the game draws them unlit.
         object_intensities = _bake_object_lights(
-            objs + placed_objs, lights, prelight_colour)
+            objs + placed_objs,
+            lights + _collect_object_lamps(objs + placed_objs),
+            prelight_colour)
         # The builder indexes `objects` alone, so the placed objects' share is
         # handed over by name rather than by position.
         by_name = {obj.name: object_intensities[index]
@@ -3042,6 +3044,41 @@ def _collect_scene_lights(context, default_range_m):
 
         lights.append(spec)
     return lights, skipped, dark
+
+
+def _collect_object_lamps(objs):
+    """Return the lamps that hang on objects, as the specs the bake takes.
+
+    The numbers are the ones the export writes for the lamp (`PLOBJLIT`), so
+    the light on the walls and the lamp in the file cannot disagree. A lamp made
+    in Blender carries LIGHT_LOCAL_FLAG_NO_PRELIGHT and the bake leaves it out;
+    so do 2,823 of the 2,846 in the game's levels. The other 23 are stored on
+    the walls. The original editor gave every one of them the game's soft angle
+    and the straight fade, whatever its own flags say.
+    """
+    from .rif.builder import _placed_light_for
+
+    lamps = []
+    for obj in objs:
+        chunk = _placed_light_for(obj)
+        if chunk is None:
+            continue
+        # The light comes out of the object's origin.
+        location = obj.matrix_world.translation
+        bx, by, bz = blender_to_rif_axis(location.x, location.y, location.z)
+        lamps.append({
+            "name": obj.name,
+            "location": (meters_to_rif(bx), meters_to_rif(by),
+                         meters_to_rif(bz)),
+            "colour": chunk.up_colour,
+            "brightness": int(round(chunk.brightness * rif_lighting.ONE_FIXED)),
+            "range": chunk.range_mm,
+            "engine_flags": (chunk.engine_light_flags
+                             | rif_lighting.LIGHT_FLAG_SOFT_ANGLE
+                             | rif_lighting.LIGHT_FLAG_RANGE_LINEAR),
+            "local_flags": chunk.local_light_flags,
+        })
+    return lamps
 
 
 def _object_world_rif(obj):
