@@ -310,7 +310,8 @@ def _summary(done, waiting):
     if done[OBJECT_TYPE_NONE]:
         parts.append(f"{done[OBJECT_TYPE_NONE]} object(s) set to No Export")
     if done[OBJECT_TYPE_MODULE] or done[OBJECT_TYPE_SIMPLE]:
-        # Read by BlendRIF and not kept, so there is nothing to convert.
+        # BlendRIF keeps these on the faces, in `avp_poly_flags`. The export
+        # asks the material for them and does not read the faces.
         parts.append("Surfaces that were transparent, two-sided, unlit, "
                      "invisible or a light corona are now ordinary: set that "
                      "again in Material Properties")
