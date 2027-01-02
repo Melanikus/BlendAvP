@@ -497,12 +497,12 @@ class RIF_OT_export(bpy.types.Operator, ExportHelper):
         # Prelight is always baked. It used to be a toggle, but the "off" state
         # only ever produced a black level: with no prelight and no placed-light
         # object system (bh_light.c), every vertex renders black.
-        # Placed objects are lit too: without their share the pickups and
-        # levers come out with no SHPVTINT and the game draws them unlit.
+        # Placed objects get the light of the World: with no SHPVTINT at all
+        # the game draws the pickups and levers black where no light reaches.
         object_intensities = _bake_object_lights(
-            objs + placed_objs,
+            objs,
             lights + _collect_object_lamps(objs + placed_objs),
-            prelight_colour)
+            prelight_colour, placed_objs)
         # The builder indexes `objects` alone, so the placed objects' share is
         # handed over by name rather than by position.
         by_name = {obj.name: object_intensities[index]
@@ -512,7 +512,9 @@ class RIF_OT_export(bpy.types.Operator, ExportHelper):
             spec["prelight"] = by_name.get(spec["name"])
 
         _report_bake_quality(
-            self, object_intensities, prelight_colour, len(lights))
+            self, [baked for obj, baked in zip(objs, object_intensities)
+                   if not written_as_placed(obj)],
+            prelight_colour, len(lights))
 
         try:
             spawns, skipped = _collect_spawns(context, objs)
@@ -3147,17 +3149,21 @@ def _shut_shape(obj):
     return obj
 
 
-def _bake_object_lights(objs, lights, base_colour):
+def _bake_object_lights(objs, lights, base_colour, placed_objs=()):
     """Bake per-vertex prelight values for every object; returns a list.
 
     Each entry is either the per-vertex packed intensity list for that object
     or None when the mesh has no vertices or the object stores no light. A door
     is lit as it stands shut.
+
+    A placed object gets `base_colour`, the light of the World, and no more: the
+    game adds every light near it while it runs, so a stored light would count
+    twice. `placed_objs` come after `objs` in the list and are all placed.
     """
     lights = [light for light in lights if not (
         light.get("local_flags", 0) & LIGHT_LOCAL_FLAG_NO_PRELIGHT)]
     baked = []
-    for obj in objs:
+    for number, obj in enumerate([*objs, *placed_objs]):
         if lit_by_the_game_alone(obj):
             baked.append(None)
             continue
@@ -3165,8 +3171,10 @@ def _bake_object_lights(objs, lights, base_colour):
         if not verts_rif:
             baked.append(None)
             continue
+        placed = number >= len(objs) or written_as_placed(obj)
         baked.append(rif_lighting.bake_vertex_intensities(
-            verts_rif, normals, lights, base_colour=base_colour,
+            verts_rif, normals, [] if placed else lights,
+            base_colour=base_colour,
         ))
     return baked
 

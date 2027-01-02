@@ -346,3 +346,26 @@ def test_a_light_of_an_opened_level_keeps_its_strength():
     lamp["avp_brightness"] = one // 4
     assert _near(strength(0.8), 0.8), strength(0.8)
     assert _near(strength(9.0), 1.0), strength(9.0)
+
+
+@test(order=323)
+def test_a_placed_object_stores_the_general_light_only():
+    """The game adds its lights to a placed object while it runs.
+
+    With the lights stored as well the object is lit twice, and with nothing
+    stored it is black where no light reaches it. A pickup of the Add menu is
+    handed in apart from the rest and gets the same.
+    """
+    operators = load_operators()
+    _ensure_module_stub_properties()
+    wall, thing, pickup = _cubes_at([(0, 0, 0)] * 3)
+    thing.rif_object_type = "SIMPLE_OBJECT"
+    light = {
+        "location": (0, -2000, 0), "brightness": rif_lighting.ONE_FIXED,
+        "range": 20000, "colour": 0xFFFFFF}
+    baked = operators._bake_object_lights(
+        [wall, thing], [light], 0x101010, [pickup])
+    assert len(baked) == 3, len(baked)
+    assert max(baked[0]) > 0x101010, [hex(value) for value in baked[0]]
+    assert set(baked[1]) == {0x101010}, [hex(value) for value in baked[1]]
+    assert set(baked[2]) == {0x101010}, [hex(value) for value in baked[2]]
