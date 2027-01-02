@@ -3,6 +3,7 @@
 import math
 
 from tests.tests_functions_library import (
+    _clear_scene,
     _cubes_at,
     _ensure_module_stub_properties,
     _ensure_trigger_properties,
@@ -312,3 +313,36 @@ def test_a_door_is_lit_shut():
     shut.data.vertices.add(1)
     as_wall, _leaf = operators._bake_object_lights([door, shut], [light], 0)
     assert as_wall == lit_open, [hex(value) for value in as_wall]
+
+
+@test(order=269)
+def test_a_light_of_an_opened_level_keeps_its_strength():
+    """258 lights of the shipped levels are stronger than 1.0, up to 2.0.
+
+    One of them may stay as strong as its file had it, and no stronger. A light
+    drawn in Blender still stops at 1.0.
+    """
+    operators = load_operators()
+    _clear_scene()
+    data = bpy.data.lights.new(name="Strong", type="POINT")
+    lamp = bpy.data.objects.new("Strong", data)
+    bpy.context.collection.objects.link(lamp)
+    bpy.context.view_layer.update()
+    one = rif_lighting.ONE_FIXED
+    watts_for_one = (one / rif_lighting._WATTS_DISTANCE_TO_BRIGHTNESS
+                     * rif_lighting.BLENDER_REFERENCE_DISTANCE_M ** 2)
+
+    def strength(part):
+        data.energy = watts_for_one * part
+        spec, = operators._collect_scene_lights(bpy.context, 25.0)[0]
+        return spec["brightness"] / one
+
+    assert _near(strength(1.5), 1.0), strength(1.5)
+    lamp["avp_brightness"] = one * 3 // 2
+    assert _near(strength(1.5), 1.5), strength(1.5)
+    assert _near(strength(1.2), 1.2), strength(1.2)
+    assert _near(strength(9.0), 1.5), strength(9.0)
+    # A weak light of a file can be made brighter, up to 1.0 as any other.
+    lamp["avp_brightness"] = one // 4
+    assert _near(strength(0.8), 0.8), strength(0.8)
+    assert _near(strength(9.0), 1.0), strength(9.0)

@@ -131,6 +131,9 @@ RIF_RANGE_PROP = "rif_range"        # float, RIF millimetres (legacy scenes)
 RIF_LIGHT_FLAG_PROPS = (("engine_flags", "rif_light_engine_flags"),
                         ("local_flags", "rif_light_local_flags"))
 
+# The brightness a light had in the file it was opened from, kept by BlendRIF.
+RIF_LIGHT_FILE_BRIGHTNESS = "avp_brightness"
+
 # LOFlag_NoPreLight. Such a light shines on the walls while the game runs, so
 # baking it into them as well would light them twice.
 LIGHT_LOCAL_FLAG_NO_PRELIGHT = 0x40
@@ -2912,6 +2915,16 @@ def _light_power_watts(light_object, light_data, settings=None):
     return watts
 
 
+def _light_ceiling(light_object):
+    """Return the strongest brightness this light may be written with.
+
+    BlendRIF keeps the brightness a light had in its file. Where that is more
+    than 1.0 the light may have it back, and no more than that.
+    """
+    return max(rif_lighting.BRIGHTNESS_CEILING,
+               int(light_object.get(RIF_LIGHT_FILE_BRIGHTNESS, 0)))
+
+
 def _scene_world(context):
     """Return the scene's World, or None when it has none.
 
@@ -3010,7 +3023,7 @@ def _collect_scene_lights(context, default_range_m):
 
         light_range = _light_range_mm(obj, default_range_m)
         brightness = rif_lighting.effective_brightness(
-            _light_power_watts(obj, data), light_range)
+            _light_power_watts(obj, data), light_range, _light_ceiling(obj))
         if brightness <= 0:
             dark += 1
             continue
@@ -3250,12 +3263,13 @@ class RIF_PT_light(bpy.types.Panel):
         from .rif import lighting as rif_lighting
         watts = _light_power_watts(obj, obj.data)
         brightness = rif_lighting.effective_brightness(
-            watts, _light_range_mm(obj, DEFAULT_LIGHT_RANGE_MM / 1000.0))
+            watts, _light_range_mm(obj, DEFAULT_LIGHT_RANGE_MM / 1000.0),
+            _light_ceiling(obj))
         layout.separator()
         column = layout.column(align=True)
         column.label(text=f"Power: {watts:.0f} W", icon="LIGHT")
         column.label(text=f"Engine brightness: {brightness}")
-        if brightness >= rif_lighting.BRIGHTNESS_CEILING:
+        if brightness >= _light_ceiling(obj):
             column.label(text="At the ceiling - lower Power",
                          icon="ERROR")
 

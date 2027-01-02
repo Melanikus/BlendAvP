@@ -126,8 +126,9 @@ _WATTS_DISTANCE_TO_BRIGHTNESS = (
     (_ANCHOR_PIXEL * _PIXEL_DIVISOR) * (BLENDER_REFERENCE_DISTANCE_M ** 2)
     / BLENDER_REFERENCE_POWER_W)
 
-# The engine cannot represent brightness above ONE_FIXED (1.0), so that is
-# the real ceiling rather than a 16-bit limit.
+# The strongest light an author can make: ONE_FIXED (1.0). The game itself takes
+# more. 258 lights of its levels are stronger, up to 2.0, and a light opened
+# from a level may keep the strength its file had.
 BRIGHTNESS_CEILING = ONE_FIXED
 
 
@@ -309,7 +310,8 @@ def energy_to_brightness(energy: float) -> int:
     return max(0, int(round(float(energy) * ONE_FIXED)))
 
 
-def power_to_brightness(watts: float, light_range_mm: int = None) -> int:
+def power_to_brightness(watts: float, light_range_mm: int = None,
+                        ceiling: int = BRIGHTNESS_CEILING) -> int:
     """Convert a Blender light's Power (watts) to engine 16.16 brightness.
 
     Brightness is 16.16 fixed point where ONE_FIXED is 1.0 (`prototyp.h:772`),
@@ -319,25 +321,26 @@ def power_to_brightness(watts: float, light_range_mm: int = None) -> int:
     supplies the distance falloff, so `light_range_mm` is accepted for
     signature stability but does not enter the value.
 
-    The result is clamped to `BRIGHTNESS_CEILING` (ONE_FIXED, i.e. 1.0), which
-    is the strongest light the engine can represent.
+    The result is clamped to `ceiling`: `BRIGHTNESS_CEILING` (ONE_FIXED, i.e.
+    1.0) unless the light came from a level that had it stronger.
     """
     watts = float(watts or 0.0)
     if watts <= 0.0:
         return 0
     distance = float(BLENDER_REFERENCE_DISTANCE_M or 1.0)
     value = _WATTS_DISTANCE_TO_BRIGHTNESS * watts / (distance * distance)
-    return max(0, min(int(round(value)), BRIGHTNESS_CEILING))
+    return max(0, min(int(round(value)), ceiling))
 
 
-def effective_brightness(watts: float, light_range_mm: int) -> int:
-    """Return the brightness stored in STDLIGHT, clamped to the engine ceiling.
+def effective_brightness(watts: float, light_range_mm: int,
+                         ceiling: int = BRIGHTNESS_CEILING) -> int:
+    """Return the brightness stored in STDLIGHT, clamped to the ceiling.
 
     Kept separate from `power_to_brightness` so callers (and the calibration
     tool) can tell a light that is merely bright from one that had to be
     clamped.
     """
-    return power_to_brightness(watts, light_range_mm)
+    return power_to_brightness(watts, light_range_mm, ceiling)
 
 
 def world_ambient_colour(world_colour, world_strength) -> int:
