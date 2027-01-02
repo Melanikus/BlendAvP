@@ -3120,17 +3120,31 @@ def _object_world_geometry(obj):
     return verts_rif, normals
 
 
+def _shut_shape(obj):
+    """Return the mesh that shows a door shut, or the object itself.
+
+    The game keeps one stored light for the open and the shut shape of a door,
+    and the original editor worked it out on the shut one. A child with another
+    number of corners is left out, as the export writes no movement for it.
+    """
+    for child in obj.children:
+        if (_is_door_morph_target(child)
+                and len(child.data.vertices) == len(obj.data.vertices)):
+            return child
+    return obj
+
+
 def _bake_object_lights(objs, lights, base_colour):
     """Bake per-vertex prelight values for every object; returns a list.
 
     Each entry is either the per-vertex packed intensity list for that object
-    or None when the mesh has no vertices.
+    or None when the mesh has no vertices. A door is lit as it stands shut.
     """
     lights = [light for light in lights if not (
         light.get("local_flags", 0) & LIGHT_LOCAL_FLAG_NO_PRELIGHT)]
     baked = []
     for obj in objs:
-        verts_rif, normals = _object_world_geometry(obj)
+        verts_rif, normals = _object_world_geometry(_shut_shape(obj))
         if not verts_rif:
             baked.append(None)
             continue

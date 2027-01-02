@@ -3,6 +3,8 @@
 import math
 
 from tests.tests_functions_library import (
+    _cubes_at,
+    _ensure_module_stub_properties,
     _ensure_trigger_properties,
     _find_chunk,
     _make_cube,
@@ -281,3 +283,32 @@ def test_bake_counts_a_lamp_object_only_when_the_file_says_so():
     chunk = builder._placed_light_for(lamp)
     assert chunk.engine_light_flags == 0x807, hex(chunk.engine_light_flags)
     assert chunk.local_light_flags == 0x10, hex(chunk.local_light_flags)
+
+
+@test(order=268)
+def test_a_door_is_lit_shut():
+    """The walls of a door get the light they have when it is shut.
+
+    A door is two meshes, the open one and its child, the shut one. The game
+    stores one light for both, and the original editor worked it out shut.
+    """
+    _ensure_module_stub_properties()
+    operators = load_operators()
+    door, shut = _cubes_at([(0.0, 0.0, 0.0), (0.0, 0.0, 3.0)])
+    shut.parent = door
+    bpy.context.view_layer.update()
+    light = {"location": (400, -4000, 300), "range": 5000, "colour": 0xFFFFFF}
+
+    lit_open, lit_shut = operators._bake_object_lights(
+        [door, shut], [light], 0)
+    assert lit_open != lit_shut
+
+    door.rif_module_door = True
+    as_door, _leaf = operators._bake_object_lights([door, shut], [light], 0)
+    assert as_door == lit_shut, [hex(value) for value in as_door]
+
+    # A child with another number of corners cannot be the shut shape: the
+    # export writes no movement for it, so the door is lit as it stands.
+    shut.data.vertices.add(1)
+    as_wall, _leaf = operators._bake_object_lights([door, shut], [light], 0)
+    assert as_wall == lit_open, [hex(value) for value in as_wall]
