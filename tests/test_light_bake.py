@@ -220,3 +220,20 @@ def test_bake_leaves_out_a_light_marked_as_shining_while_the_game_runs():
     assert 0x101010 in lit and set(lit) != {0x101010}, lit
     dark, = operators._bake_object_lights([obj], [marked], 0x101010)
     assert set(dark) == {0x101010}, dark
+
+
+@test(order=266)
+def test_one_light_gives_a_corner_at_most_its_full_colour():
+    """A light stronger than 1.0 reaches further, but is never whiter."""
+    strong = {"location": (0, 0, 0), "range": 1000, "colour": 0x804020,
+              "brightness": rif_lighting.ONE_FIXED * 3 // 2,
+              "engine_flags": (rif_lighting.LIGHT_FLAG_ALL_ROUND
+                               | rif_lighting.LIGHT_FLAG_RANGE_LINEAR)}
+    near, middle = rif_lighting.bake_vertex_intensities(
+        [(0, 0, -100), (0, 0, -500)], [(0.0, 0.0, 1.0)] * 2, [strong])
+    assert near == 0x804020, hex(near)         # 1.5 x 0.9, held at 1
+    assert middle == 0x603018, hex(middle)     # 1.5 x 0.5
+    # Two lights still add up beyond one light's colour.
+    both, = rif_lighting.bake_vertex_intensities(
+        [(0, 0, -100)], [(0.0, 0.0, 1.0)], [strong, strong])
+    assert both == 0xFF8040, hex(both)

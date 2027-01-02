@@ -16,7 +16,8 @@ colours stored in the game's own levels. For one corner and one lamp:
       x the angle of the surface  cos(angle to the lamp), nothing behind it
 
 The flags of a lamp say which of these count (see LIGHT_FLAG_ below). The lamps
-add up. The level's general light is a floor under them and is not added.
+add up. The level's general light is a floor under them and is not added. One
+lamp gives a corner its own colour at most, however strong it is.
 
 Units
 =====
@@ -231,16 +232,15 @@ def bake_vertex_intensities(vertices, normals, lights,
             light.get("spot_cos_outer", 1.0)))))
         prepared.append((
             tuple(light.get("location", (0, 0, 0))),
-            tuple(((colour >> shift) & 255) * brightness
-                  for shift in (16, 8, 0)),
-            light_range, int(flags), direction, half_angle))
+            tuple((colour >> shift) & 255 for shift in (16, 8, 0)),
+            brightness, light_range, int(flags), direction, half_angle))
 
     out = []
     for i, (vx, vy, vz) in enumerate(vertices):
         nx, ny, nz = normals[i] if i < len(normals) else (0.0, 0.0, 0.0)
         total = [0.0, 0.0, 0.0]
-        for (lx, ly, lz), colour, light_range, flags, direction, \
-                half_angle in prepared:
+        for (lx, ly, lz), colour, brightness, light_range, flags, \
+                direction, half_angle in prepared:
             dx, dy, dz = lx - vx, ly - vy, lz - vz
             distance = math.sqrt(dx * dx + dy * dy + dz * dz)
             if distance > light_range:
@@ -251,9 +251,9 @@ def bake_vertex_intensities(vertices, normals, lights,
             if direction is not None:
                 cos_cone = -(dx * direction[0] + dy * direction[1]
                              + dz * direction[2])
-            strength = light_strength(
+            strength = min(1.0, brightness * light_strength(
                 flags, distance, light_range, nx * dx + ny * dy + nz * dz,
-                cos_cone, half_angle)
+                cos_cone, half_angle))
             if strength:
                 for channel in range(3):
                     total[channel] += strength * colour[channel]
