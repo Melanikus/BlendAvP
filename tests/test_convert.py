@@ -768,12 +768,19 @@ def test_convert_gives_the_world_the_sky_and_abilities_of_the_level():
     level = bpy.data.collections.new("Lvl")
     scene.collection.children.link(level)
     level["avp_env_level_name"] = "Lvl"
+    level.objects.link(_opened_rooms([None])[0])
     for name, value in (("sky_red", 30), ("sky_green", 30), ("sky_blue", 60),
                         ("stars_in_sky", 1), ("predator_grappling_hook", 1),
                         ("marine_jetpack", 0)):
         level[f"avp_env_avpenvir_{name}"] = value
     # 256 to one step of 255, so this is 3.
     level["avp_env_ambience_value"] = 655
+    # A creature opened beside it. Its file has a name and a light, but no room.
+    creature = bpy.data.collections.new("Marine")
+    scene.collection.children.link(creature)
+    creature["avp_env_level_name"] = "Marine"
+    creature["avp_env_ambience_value"] = 25600
+    creature.objects.link(_opened_cube("Marine_Body", avp_obj_flags=0x400))
     try:
         # A World without a Background node takes all but the general light.
         bare = bpy.data.worlds.new("Bare")
@@ -804,10 +811,26 @@ def test_convert_gives_the_world_the_sky_and_abilities_of_the_level():
         del scene.world[convert.CONVERTED_PROP]
         other = bpy.data.collections.new("Other")
         scene.collection.children.link(other)
-        other["avp_env_avpenvir_sky_red"] = 99
+        other["avp_env_level_name"] = "Other"
+        other.objects.link(_opened_cube("Other_Room", avp_obj_flags=0x200))
         assert not convert.convert_level_settings(scene)
+        # Six files of the game have no record of their sky. The game then takes
+        # a light grey, no stars and no extras. Their general light is there.
+        bpy.data.collections.remove(other)
+        for name in [key for key in level.keys() if "avpenvir" in key]:
+            del level[name]
+        level["avp_env_ambience_value"] = 2048
+        assert convert.convert_level_settings(scene) == (
+            "sky", "abilities", "general light")
+        general = rif_lighting.world_ambient_level(
+            *operators._world_color_strength(bpy.context))
+        assert general == 8, general
+        settings = operators._envir_settings(bpy.context)
+        assert settings["sky_colour"] == (200, 200, 200), settings
+        bits = unpack_bits(settings["bits"])
+        assert not bits["stars_in_sky"] and not bits["marine_jetpack"], bits
     finally:
-        for collection in (level, bpy.data.collections.get("Other")):
+        for collection in (level, creature, bpy.data.collections.get("Other")):
             if collection is not None:
                 bpy.data.collections.remove(collection)
 

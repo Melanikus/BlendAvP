@@ -161,6 +161,8 @@ WORLD_SWITCHES = (
 )
 SKY_COLOUR = tuple(f"avp_env_avpenvir_sky_{name}"
                    for name in ("red", "green", "blue"))
+# What the game takes for each channel when the file has no record of the sky.
+SKY_WITHOUT_RECORD = 200
 
 
 def _set_general_light(world, value):
@@ -181,6 +183,18 @@ def _set_general_light(world, value):
     return False
 
 
+def _has_rooms(main):
+    """True for the main collection of a level.
+
+    The file of a creature or a weapon has a name and a general light as well,
+    and may be opened beside a level. It has no module, and every level has.
+    """
+    return any("avp_obj_flags" in obj
+               and obj.get("avp_type") not in SHAPES_WITHOUT_A_PLACE
+               and not int(obj["avp_obj_flags"]) & OBJECT_FLAG_PLACED
+               for obj in main.all_objects)
+
+
 def convert_level_settings(scene):
     """Give the World the sky, the abilities and the general light of the level.
 
@@ -194,7 +208,7 @@ def convert_level_settings(scene):
     """
     world = scene.world
     levels = [main for main in scene.collection.children_recursive
-              if SKY_COLOUR[0] in main]
+              if "avp_env_level_name" in main and _has_rooms(main)]
     if world is None or len(levels) != 1 or not _first_time(world, "level"):
         return ()
     level = levels[0]
@@ -205,7 +219,7 @@ def convert_level_settings(scene):
         return (value / 12.92 if value <= 0.04045
                 else ((value + 0.055) / 1.055) ** 2.4)
 
-    world.rif_sky_colour = [to_linear(level.get(name, 0))
+    world.rif_sky_colour = [to_linear(level.get(name, SKY_WITHOUT_RECORD))
                             for name in SKY_COLOUR]
     for theirs, ours in WORLD_SWITCHES:
         setattr(world, ours, bool(level.get(theirs, 0)))
