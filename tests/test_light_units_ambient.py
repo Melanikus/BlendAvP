@@ -52,7 +52,7 @@ def test_bake_uses_world_space_not_local():
     assert xs[0] >= 9 * 1000, f"vertices are not in world space: {xs[:3]}"
 
     # A light beside the object must produce a non-zero intensity.
-    light = {"location": (10_500, 0, 0), "range": 20_000,
+    light = {"location": (12_500, 0, 0), "range": 20_000,
              "brightness": rif_lighting.ONE_FIXED, "colour": 0xFFFFFF}
     baked = operators._bake_object_lights([obj], [light], 0)
     assert baked[0], "the baker returned nothing"
@@ -113,13 +113,13 @@ def test_power_to_brightness_clamps_at_one_fixed():
 
 
 @test(order=66)
-def test_brightness_anchor_is_mid_grey():
-    """The documented anchor must actually produce mid-grey in a bake.
+def test_brightness_anchor_is_mid_grey_and_brighter_on_a_wall():
+    """The documented anchor must light a surface, and not burn it out.
 
-    This is the regression test for "the room is black in-game": the anchor
+    This is the regression test for "the room is black in-game". The anchor
     states that BLENDER_REFERENCE_POWER_W at BLENDER_REFERENCE_DISTANCE_M
-    reads as roughly half scale, and that has to hold through the real bake,
-    not just in the arithmetic.
+    reads as roughly half scale where the game lights a moving thing. Stored
+    on a wall the same lamp is brighter, and still below full light.
     """
     watts = rif_lighting.BLENDER_REFERENCE_POWER_W
     metres = rif_lighting.BLENDER_REFERENCE_DISTANCE_M
@@ -127,14 +127,19 @@ def test_brightness_anchor_is_mid_grey():
         watts, rif_lighting.DEFAULT_LIGHT_RANGE_MM)
     assert brightness < rif_lighting.BRIGHTNESS_CEILING, \
         "the anchor must not already be clipped"
+    light_range = rif_lighting.DEFAULT_LIGHT_RANGE_MM
+    # The game's sum for a moving thing that faces the lamp: a straight line
+    # to the end of the range, and five eighths of it.
+    moving = (255 * brightness / rif_lighting.ONE_FIXED
+              * (light_range - metres * 1000) / light_range * 0.625)
+    assert 80 <= moving <= 160, f"anchor gave {moving}/255, expected mid-grey"
     light = {"location": (0, 0, 0), "colour": 0xFFFFFF,
-             "brightness": brightness,
-             "range": rif_lighting.DEFAULT_LIGHT_RANGE_MM}
+             "brightness": brightness, "range": light_range}
     value = rif_lighting.bake_vertex_intensities(
         [(int(metres * 1000), 0, 0)], [(-1.0, 0.0, 0.0)], [light],
         base_colour=0)[0]
     level = (value >> 8) & 255
-    assert 80 <= level <= 160, f"anchor gave {level}/255, expected mid-grey"
+    assert moving < level < 255, f"anchor gave {level}/255 on a wall"
 
 
 @test(order=67)

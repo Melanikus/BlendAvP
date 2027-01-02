@@ -463,8 +463,7 @@ def build_rif_level(objects, level_name, texture_paths=None, texture_sizes=None,
     object_intensities : optional list aligned with `objects`, each entry
         either None or a list of packed 0x00RRGGBB values, one per vertex of
         that mesh. This is where baked point-light results go: compute them
-        with `rif.lighting.bake_for_object` so the values match what the
-        engine would have produced itself.
+        with `rif.lighting.bake_vertex_intensities`.
 
     sounds : optional list of dicts, one per sound emitter. Keys:
             position     : (x, y, z) in RIF millimetres

@@ -3,36 +3,16 @@
 import math
 
 from tests.tests_functions_library import (
-    _export_rna,
     _find_chunk,
     _make_cube,
     _read_i32,
     _read_u32,
-    _reference_vertex_intensity,
     bpy,
     build_rif_level,
     load_operators,
     rif_lighting,
     test,
 )
-
-
-@test(order=51)
-def test_bake_matches_engine_formula():
-    """Baked values equal an independent port of the engine's C code."""
-    lights = [{"location": (1200, -3400, 500), "colour": 0xFFB060,
-               "brightness": rif_lighting.ONE_FIXED * 2, "range": 12000}]
-    cases = [
-        ((0, 0, 0), (0.0, 0.0, 1.0), 0x00202020),
-        ((4000, 0, 0), (-1.0, 0.0, 0.0), 0x00000000),
-        ((-2500, 1500, 800), (0.577, 0.577, 0.577), 0x00404040),
-        ((9000, 0, 0), (1.0, 0.0, 0.0), 0x00101010),
-    ]
-    for vertex, normal, base in cases:
-        got = rif_lighting.bake_vertex_intensities(
-            [vertex], [normal], lights, base_colour=base)[0]
-        want = _reference_vertex_intensity(vertex, normal, lights, base)
-        assert got == want, f"{vertex}: {hex(got)} != {hex(want)}"
 
 
 @test(order=52)
@@ -80,24 +60,6 @@ def test_bake_facing_vertex_beats_facing_away():
     assert facing > away, (hex(facing), hex(away))
 
 
-@test(order=56)
-def test_bake_for_object_translates_lights():
-    """bake_for_object must express lights relative to the object origin."""
-    light = [{"location": (10000, 0, 0), "range": 20000,
-              "brightness": rif_lighting.ONE_FIXED, "colour": 0xFFFFFF}]
-    local = rif_lighting.bake_for_object(
-        (5000, 0, 0), [(5000, 0, 0)], [(1.0, 0.0, 0.0)], light,
-        base_colour=0)[0]
-    direct = rif_lighting.bake_vertex_intensities(
-        [(5000, 0, 0)], [(1.0, 0.0, 0.0)], [{"location": (5000, 0, 0),
-                                            "range": 20000,
-                                            "brightness":
-                                            rif_lighting.ONE_FIXED,
-                                            "colour": 0xFFFFFF}],
-        base_colour=0)[0]
-    assert local == direct, (hex(local), hex(direct))
-
-
 @test(order=57)
 def test_level_writes_baked_intensities_verbatim():
     """object_intensities reach SHPVTINT byte-for-byte."""
@@ -118,12 +80,11 @@ def test_level_writes_baked_intensities_verbatim():
 def test_bake_spot_cone_limits_the_light():
     """A spot lights only inside its cone; the engine has no cone code."""
     half = 0.5236 / 2                      # 30 degrees full angle
-    cos_inner, cos_outer = rif_lighting.spot_cosines(half, 0.0)
     spot = {
         "location": (0, 0, 0), "colour": 0xFFFFFF,
         "brightness": rif_lighting.power_to_brightness(1000.0),
         "range": 25000, "direction": (0.0, 0.0, 1.0),
-        "spot_cos_inner": cos_inner, "spot_cos_outer": cos_outer,
+        "spot_cos_outer": math.cos(half),
     }
     # Directly ahead (inside the cone) versus straight behind (outside it).
     inside = rif_lighting.bake_vertex_intensities(
@@ -135,30 +96,11 @@ def test_bake_spot_cone_limits_the_light():
 
     # An omni light at the same spot does reach the point behind it.
     omni = {k: v for k, v in spot.items()
-            if k not in ("direction", "spot_cos_inner", "spot_cos_outer")}
+            if k not in ("direction", "spot_cos_outer")}
     behind_omni = rif_lighting.bake_vertex_intensities(
         [(0, 0, -1000)], [(0.0, 0.0, 1.0)], [omni], base_colour=0)[0]
     assert behind_omni > 0, "an omni light should still reach behind itself"
 
-
-@test(order=63)
-def test_spot_cosines_shrink_with_blend():
-    """A larger spot_blend widens the soft edge of the cone.
-
-    Widening the soft band means the *inner* cone narrows. A narrower cone has
-    a *larger* cosine, so the inner cosine must rise above the outer one, not
-    fall below it. The original assertion had this backwards, which is why it
-    failed even though spot_cosines was correct.
-    """
-    hard = rif_lighting.spot_cosines(0.5, 0.0)
-    soft = rif_lighting.spot_cosines(0.5, 0.5)
-    assert hard[0] == hard[1], "no blend means no soft edge"
-    assert soft[0] > soft[1], "blend must shrink the inner cone"
-    assert soft[0] > hard[0], "the inner angle must narrow as blend grows"
-    assert soft[1] == hard[1], "the outer angle must not move"
-
-
-# --------------------------------------- wall light as the original editor
 
 def _near(got, want):
     """True when two strengths are the same to a thousandth."""
@@ -166,13 +108,13 @@ def _near(got, want):
 
 
 @test(order=260)
-def test_editor_light_fades_with_distance_as_its_flags_say():
+def test_light_fades_with_distance_as_its_flags_say():
     """Half way to its range: cosine 0.707, straight line 0.5, no flag 1."""
-    strength = rif_lighting.editor_light_strength
-    all_round = rif_lighting.EDITOR_FLAG_ALL_ROUND
-    cosine = strength(all_round | rif_lighting.EDITOR_FLAG_RANGE_COSINE,
+    strength = rif_lighting.light_strength
+    all_round = rif_lighting.LIGHT_FLAG_ALL_ROUND
+    cosine = strength(all_round | rif_lighting.LIGHT_FLAG_RANGE_COSINE,
                       500.0, 1000.0, 1.0)
-    linear = strength(all_round | rif_lighting.EDITOR_FLAG_RANGE_LINEAR,
+    linear = strength(all_round | rif_lighting.LIGHT_FLAG_RANGE_LINEAR,
                       500.0, 1000.0, 1.0)
     plain = strength(all_round, 500.0, 1000.0, 1.0)
     assert _near(cosine, math.cos(math.pi / 4)), cosine
@@ -183,44 +125,44 @@ def test_editor_light_fades_with_distance_as_its_flags_say():
 
 
 @test(order=261)
-def test_editor_light_gives_nothing_to_a_surface_turned_away():
+def test_light_gives_nothing_to_a_surface_turned_away():
     """The angle counts in full, and a surface turned away stays dark."""
-    strength = rif_lighting.editor_light_strength
-    all_round = rif_lighting.EDITOR_FLAG_ALL_ROUND
+    strength = rif_lighting.light_strength
+    all_round = rif_lighting.LIGHT_FLAG_ALL_ROUND
     assert _near(strength(all_round, 10.0, 1000.0, 1.0), 1.0)
     assert _near(strength(all_round, 10.0, 1000.0, 0.5), 0.5)
     assert strength(all_round, 10.0, 1000.0, -0.2) == 0.0
     # 0x80 leaves the angle out; 0x200 is the game's soft rule.
-    no_angle = all_round | rif_lighting.EDITOR_FLAG_NO_ANGLE
-    soft = all_round | rif_lighting.EDITOR_FLAG_SOFT_ANGLE
+    no_angle = all_round | rif_lighting.LIGHT_FLAG_NO_ANGLE
+    soft = all_round | rif_lighting.LIGHT_FLAG_SOFT_ANGLE
     assert _near(strength(no_angle, 10.0, 1000.0, -0.2), 1.0)
     assert _near(strength(soft, 10.0, 1000.0, 0.5), 0.75)
     assert _near(strength(soft, 10.0, 1000.0, -0.2), 0.125)
 
 
 @test(order=262)
-def test_editor_light_without_the_all_round_flag_shines_in_its_cone():
+def test_light_without_the_all_round_flag_shines_in_its_cone():
     """Outside the cone nothing; with 0x2 weaker towards the edge."""
-    strength = rif_lighting.editor_light_strength
+    strength = rif_lighting.light_strength
     half = math.radians(60.0)
     inside = strength(0, 10.0, 1000.0, 1.0, math.cos(math.radians(59.0)), half)
     outside = strength(0, 10.0, 1000.0, 1.0, math.cos(math.radians(61.0)),
                        half)
-    faded = strength(rif_lighting.EDITOR_FLAG_CONE_FADE, 10.0, 1000.0, 1.0,
+    faded = strength(rif_lighting.LIGHT_FLAG_CONE_FADE, 10.0, 1000.0, 1.0,
                      math.cos(math.radians(30.0)), half)
     assert _near(inside, 1.0) and outside == 0.0, (inside, outside)
     # Half way from the middle to the edge: the cosine of 45 degrees.
     assert _near(faded, math.cos(math.pi / 4)), faded
     # The all-round flag switches the cone off, and so does having no direction.
-    assert _near(strength(rif_lighting.EDITOR_FLAG_ALL_ROUND, 10.0, 1000.0,
+    assert _near(strength(rif_lighting.LIGHT_FLAG_ALL_ROUND, 10.0, 1000.0,
                           1.0, math.cos(math.radians(61.0)), half), 1.0)
     assert _near(strength(0, 10.0, 1000.0, 1.0), 1.0)
 
 
 @test(order=263)
-def test_editor_bake_takes_the_larger_of_light_and_general_light():
+def test_bake_takes_the_larger_of_light_and_general_light():
     """Lights add up; the general light is a floor and is not added."""
-    all_round = rif_lighting.EDITOR_FLAG_ALL_ROUND
+    all_round = rif_lighting.LIGHT_FLAG_ALL_ROUND
     vertices = [(0, 0, 0), (0, 0, 0)]
     normals = [(0.0, 0.0, 1.0), (0.0, 0.0, -1.0)]
 
@@ -228,14 +170,14 @@ def test_editor_bake_takes_the_larger_of_light_and_general_light():
         return {"location": (0, 0, 100), "range": 1000, "colour": colour,
                 "brightness": brightness, "engine_flags": all_round}
 
-    facing, away = rif_lighting.bake_vertex_intensities_editor(
+    facing, away = rif_lighting.bake_vertex_intensities(
         vertices, normals, [lamp(0x804020)], base_colour=0x202020)
     assert facing == 0x804020, hex(facing)
     assert away == 0x202020, hex(away)
     # Two lights add up, and stop at full light; half brightness is half.
-    doubled, = rif_lighting.bake_vertex_intensities_editor(
+    doubled, = rif_lighting.bake_vertex_intensities(
         vertices[:1], normals[:1], [lamp(0x804020), lamp(0x804020)])
-    halved, = rif_lighting.bake_vertex_intensities_editor(
+    halved, = rif_lighting.bake_vertex_intensities(
         vertices[:1], normals[:1],
         [lamp(0x804020, rif_lighting.ONE_FIXED // 2)])
     assert doubled == 0xFF8040, hex(doubled)
@@ -243,43 +185,38 @@ def test_editor_bake_takes_the_larger_of_light_and_general_light():
 
 
 @test(order=264)
-def test_editor_bake_gives_a_light_drawn_in_blender_the_usual_flags():
+def test_bake_gives_a_light_drawn_in_blender_the_usual_flags():
     """No flags: a point light fades along the cosine, a spot has its cone."""
     half_way = [(0, 0, 0)]
     up = [(0.0, 0.0, 1.0)]
     point = {"location": (0, 0, 500), "range": 1000, "colour": 0xFFFFFF}
-    value, = rif_lighting.bake_vertex_intensities_editor(half_way, up, [point])
+    value, = rif_lighting.bake_vertex_intensities(half_way, up, [point])
     assert value == 0xB4B4B4, hex(value)   # 255 x cos 45 degrees = 180
     spot = dict(point, direction=(0.0, 0.0, -1.0),
                 spot_cos_outer=math.cos(math.radians(30.0)))
-    under, = rif_lighting.bake_vertex_intensities_editor(half_way, up, [spot])
-    beside, = rif_lighting.bake_vertex_intensities_editor(
+    under, = rif_lighting.bake_vertex_intensities(half_way, up, [spot])
+    beside, = rif_lighting.bake_vertex_intensities(
         [(400, 0, 0)], up, [spot])
     assert under == 0xB4B4B4, hex(under)
     assert beside == 0, hex(beside)
 
 
 @test(order=265)
-def test_wall_light_setting_keeps_the_light_as_it_was_unless_asked():
-    """The setting is off as it comes, and off means not one byte differs."""
+def test_bake_leaves_out_a_light_marked_as_shining_while_the_game_runs():
+    """Such a light is not stored on the walls too, or it would count twice."""
     operators = load_operators()
-    assert _export_rna()["wall_light"].default == "GAME"
-
     obj = _make_cube()
     obj.location = (3.0, 0.0, 0.0)
     bpy.context.view_layer.update()
     light = {"location": (3_400, -900, 700), "range": 6_000,
              "brightness": rif_lighting.ONE_FIXED, "colour": 0xFFC080}
+    marked = dict(light, local_flags=operators.LIGHT_LOCAL_FLAG_NO_PRELIGHT)
     vertices, normals = operators._object_world_geometry(obj)
-    as_it_was = rif_lighting.bake_vertex_intensities(
+
+    lit, = operators._bake_object_lights([obj], [light, marked], 0x101010)
+    assert lit == rif_lighting.bake_vertex_intensities(
         vertices, normals, [light], base_colour=0x101010)
-    unset, = operators._bake_object_lights([obj], [light], 0x101010)
-    game, = operators._bake_object_lights([obj], [light], 0x101010, "GAME")
-    editor, = operators._bake_object_lights([obj], [light], 0x101010,
-                                            "EDITOR")
-    assert unset == game == as_it_was
-    assert editor == rif_lighting.bake_vertex_intensities_editor(
-        vertices, normals, [light], base_colour=0x101010)
-    assert editor != game
     # A corner turned away from the light: the general light and no more.
-    assert 0x101010 in editor and 0x101010 not in game, (editor, game)
+    assert 0x101010 in lit and set(lit) != {0x101010}, lit
+    dark, = operators._bake_object_lights([obj], [marked], 0x101010)
+    assert set(dark) == {0x101010}, dark

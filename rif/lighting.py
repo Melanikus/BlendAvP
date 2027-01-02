@@ -1,67 +1,22 @@
-"""Prelight baking — reproduce the engine's per-vertex lighting maths.
+"""The light stored on the walls of a level.
 
-AvP (1999) has no dynamic per-object lighting for static geometry: it shades
-each *vertex* and stores the result in the SHPVTINT chunk, which the loader
-copies into ``SHAPEHEADER::sh_extraitemdata`` and
-``VertexIntensity_Standard_Opt`` (Kshape.c:2116-2298) reads back as the
-starting colour of every vertex. This module computes those values offline,
-exactly the way the engine would, so a level exported from Blender is lit the
-way the same lights would light it in-game.
+The game does not work out the light of a level's walls while it runs. The
+level's file holds a colour for every corner (the SHPVTINT chunk), and the
+loader copies it into the shape. The game's original level editor worked those
+colours out from the lamps, and this module does the same sum, so a level that
+is opened and exported again comes close to the light it had.
 
-The engine formula
-==================
+The sum was read from the original editor's program and checked against the
+colours stored in the game's own levels. For one corner and one lamp:
 
-``VertexIntensity_Standard_Opt`` (Kshape.c:2242-2251 for prelight, then
-2205-2243 for every light):
+    nothing, when the corner is further away than the lamp's range
+    brightness
+      x the fade with distance    cos(distance / range x 90 degrees)
+      x the fade in the cone      cos(angle / half the cone x 90 degrees)
+      x the angle of the surface  cos(angle to the lamp), nothing behind it
 
-    redI = greenI = blueI = 0
-    if shape.shapeflags & ShapeFlag_PreLit:
-        packedI = Global_EID_IPtr[vertexNumber]      # our SHPVTINT value
-        blueI  = (packedI & 255) * 257
-        greenI = ((packedI >> 8) & 255) * 257
-        redI   = ((packedI >> 16) & 255) * 257
-
-    for each light in LightSourcesForObject:
-        vertexToLight = light.LightWorld - vertex.position
-        distanceToLight = |vertexToLight|_1 / 4 approximation   # see below
-
-        if distanceToLight < light.LightRange:
-            idot = MUL_FIXED(light.LightRange - distanceToLight,
-                             light.BrightnessOverRange)
-            if distanceToLight > 0:
-                dotproduct = MUL_FIXED(vertexNormal, vertexToLight)  # per axis
-                if dotproduct > 0:
-                    idot = (WideMulNarrowDiv(idot, dotproduct, distanceToLight)
-                            + idot / 4) / 2
-                else:
-                    idot /= 8
-            redI   += MUL_FIXED(idot, light.RedScale)
-            greenI += MUL_FIXED(idot, light.GreenScale)
-            blueI  += MUL_FIXED(idot, light.BlueScale)
-
-    R = min(redI   >> 8, 255)
-    G = min(greenI >> 8, 255)
-    B = min(blueI  >> 8, 255)
-
-Supporting values, all resolved at load time:
-
-* ``MUL_FIXED(a, b)   = (a * b) >> 16``            (INLINE.H:899)
-* ``DIV_FIXED(a, b)   = (a << 16) / b``            (INLINE.H:918)
-* ``WideMulNarrowDiv(a, b, c) = (a * b) / c``      (INLINE.H:979)
-* ``light.LightBright     = STDLIGHT.brightness``  (Objsetup.cpp:3377)
-* ``light.RedScale        = ((colour >> 16) & 255) * 257``  (Objsetup.cpp:3381)
-* ``light.LightRange      = STDLIGHT.range``       (Objsetup.cpp:3385)
-* ``light.BrightnessOverRange = DIV_FIXED(MUL_FIXED(LightBright, LightScale),
-                                          LightRange)``  (Avpview.c:793)
-
-The distance metric is the engine's cheap octagonal approximation
-(Kshape.c:2180-2214), not the Euclidean length:
-
-    dx, dy, dz = |vertexToLight.{x,y,z}|
-    if dx > dy:  distance = dx + ((dy + dz) >> 2) if dx > dz
-                            else dz + ((dy + dx) >> 2)
-    else:        distance = dy + ((dx + dz) >> 2) if dy > dz
-                            else dz + ((dx + dy) >> 2)
+The flags of a lamp say which of these count (see LIGHT_FLAG_ below). The lamps
+add up. The level's general light is a floor under them and is not added.
 
 Units
 =====
@@ -70,18 +25,7 @@ Units
 * brightness: 16.16 fixed point, ``ONE_FIXED = 65536`` means 1.0
 * colours: 0..255 per channel
 
-Scope of this module
-====================
-
-Modelled: omni point lights with colour, brightness and range, plus a flat
-ambient/base term. Not modelled yet (they need more source work and are not
-required for Alpha):
-
-* spot cones — the engine's ``LFlag_CosSpreadAtten`` uses ``spread``, which
-  this baker currently ignores (all lights are treated as omni);
-* shadows — ``LFlag_NoShadows`` exists but there is no shadow code to copy;
-* light contribution limits — the engine caps at ``MaxLightsPerObject`` (50)
-  per object, which is far above what a level normally has.
+Not modelled: shadows. A few lamps of the game's levels throw them.
 """
 from __future__ import annotations
 
@@ -158,6 +102,10 @@ PRELIGHT_WHITE = 0x00FFFFFF
 #     1000 W -> brightness 65536  -> ONE_FIXED, the engine's own ceiling
 #     2000 W -> clamped; lower Power or brighten via rif_range
 #
+# That is how the game lights moving things. The light stored on the walls
+# (`bake_vertex_intensities`) is brighter for the same lamp: 500 W at 5 m, with
+# the usual reach of 25 m, gives about 172/255 there.
+#
 # Power stays proportional up to ONE_FIXED. A darker level should lower
 # BLENDER_REFERENCE_POWER_W rather than push Power up.
 BLENDER_REFERENCE_POWER_W = 500.0
@@ -182,13 +130,6 @@ _WATTS_DISTANCE_TO_BRIGHTNESS = (
 BRIGHTNESS_CEILING = ONE_FIXED
 
 
-# Exponent re-shaping the engine's linear ramp towards Blender's curve.
-# 1.0 reproduces the engine's own maths bit-for-bit, which is the default:
-# the falloff is the engine's job, and shaping it here as well would apply it
-# twice. Raise it only when a level looks too flat compared with Blender, at
-# the cost of no longer matching the runtime-lit objects around it.
-DEFAULT_FALLOFF_RESPONSE = 1.0
-
 # Falloff radius used when a light does not carry `rif_range`. The engine needs
 # an explicit range because its falloff is linear and reaches zero there.
 # Blender's own `shadow_soft_size` is NOT used for this: it defaults to 0.25 m
@@ -196,295 +137,27 @@ DEFAULT_FALLOFF_RESPONSE = 1.0
 DEFAULT_LIGHT_RANGE_MM = 25000
 
 
-def mul_fixed(a: int, b: int) -> int:
-    """Port of the engine's MUL_FIXED: (a * b) >> 16.
-
-    The shipped inline is ``shrd eax, edx, 16`` on the 64-bit product, i.e.
-    floor division by 65536, which Python's ``>>`` already matches.
-    """
-    return (a * b) >> 16
-
-
-def div_fixed(a: int, b: int) -> int:
-    """Port of the engine's DIV_FIXED: the 32-bit ``(a << 16) / b``.
-
-    The shipped inline (INLINE.H:391 and :918) is
-
-        cdq ; rol eax,16 ; mov dx,ax ; xor ax,ax ; idiv ebx
-
-    At the ``idiv`` the register pair edx:eax holds exactly ``a << 16`` for
-    any 32-bit ``a``: the rotate moves the top half of ``a`` into dx while
-    the low half lands in ax, and dx already held the sign extension of
-    ``a``. So the mathematically exact 32-bit value is what gets divided —
-    there is NO overflow trap here, which is easy to get wrong and turns
-    every light in a level black if you mask instead of rotate.
-    """
-    if b == 0:
-        return 0
-    return _trunc_div(_int32_divisor(a), b)
-
-
-def _int32_divisor(a: int) -> int:
-    """Value of the edx:eax pair after the engine's ``cdq/rol/mov/xor`` sequence.
-
-    That sequence places ``a << 16`` in the register pair for any 32-bit
-    ``a``, so the exact mathematical value is what ``idiv`` sees. Returning
-    the plain shift is therefore correct, and — importantly — the result may
-    exceed 32 bits (that is exactly what puts a value in edx).
-    """
-    return a << 16
-
-
-def wide_mul_narrow_div(a: int, b: int, c: int) -> int:
-    """Port of WideMulNarrowDiv: ``(a*b)/c`` through a 32-bit register.
-
-    ``imul`` writes a full 64-bit product into edx:eax, but the following
-    ``idiv c`` divides only eax — the low 32 bits — and faults when the true
-    quotient does not fit. Both properties matter, so the product is wrapped
-    to 32 bits and the quotient saturated like x86 would behave.
-    """
-    if c == 0:
-        return 0
-    product = _wrap_int32(a * b)
-    quotient = _trunc_div(product, c)
-    if quotient > _INT32_MAX:
-        return _INT32_MAX
-    if quotient < _INT32_MIN:
-        return _INT32_MIN
-    return quotient
-
-
-_INT32_MAX = 0x7FFFFFFF
-_INT32_MIN = -0x80000000
-
-
-def _wrap_int32(value: int) -> int:
-    """Reduce an integer to its signed 32-bit register value."""
-    value &= 0xFFFFFFFF
-    return value - 0x100000000 if value >= 0x80000000 else value
-
-
-def _trunc_div(a: int, b: int) -> int:
-    """Integer division truncated toward zero, like x86 idiv."""
-    q = abs(a) // abs(b)
-    return q if (a < 0) == (b < 0) else -q
-
-
-def octagonal_distance(dx: int, dy: int, dz: int) -> int:
-    """Port of the engine's per-light distance approximation.
-
-    Kshape.c:2180-2214. Inputs are the absolute axis deltas between a vertex
-    and the light, in RIF millimetres. Cheaper than a square root and it is
-    what the shipped game actually uses, so matching it keeps a baked level
-    identical to a runtime-lit one.
-    """
-    dx, dy, dz = abs(dx), abs(dy), abs(dz)
-    if dx > dy:
-        if dx > dz:
-            return dx + ((dy + dz) >> 2)
-        return dz + ((dy + dx) >> 2)
-    if dy > dz:
-        return dy + ((dx + dz) >> 2)
-    return dz + ((dx + dy) >> 2)
-
-
-def scale_from_colour(colour: int) -> tuple:
-    """Return (RedScale, GreenScale, BlueScale) for a packed 0x00RRGGBB colour.
-
-    Objsetup.cpp:3381-3383: each channel is expanded 0..255 -> 0..65536 with
-    the x257 trick, matching the engine's fixed-point colour range.
-    """
-    return (((colour >> 16) & 255) * 257,
-            ((colour >> 8) & 255) * 257,
-            (colour & 255) * 257)
-
-
-def brightness_over_range(brightness: int, light_range: int,
-                          light_scale: int = ONE_FIXED) -> int:
-    """Port of Avpview.c:793 — the per-light attenuation slope."""
-    return div_fixed(mul_fixed(brightness, light_scale), light_range)
-
-
-def smoothstep(edge0: float, edge1: float, x: float) -> float:
-    """Hermite easing of x from [edge0, edge1] onto [0, 1]."""
-    if edge1 <= edge0:
-        return 1.0 if x >= edge1 else 0.0
-    t = (x - edge0) / (edge1 - edge0)
-    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
-    return t * t * (3.0 - 2.0 * t)
-
-
-def cone_factor(direction, light_to_vertex, cos_inner, cos_outer) -> float:
-    """Intensity multiplier for a spot cone, in [0, 1].
-
-    The engine has no cone code at all: ``LFlag_CosSpreadAtten`` is defined in
-    prototyp.h:793 but never referenced, and Kshape.c's per-vertex lighting
-    only ever looks at distance and the vertex normal. STDLIGHT.spread is
-    therefore stored and ignored, so a spot exported with runtime lights would
-    light in every direction. Baking the cone here is what actually makes a
-    Blender spot behave like a spot in-game.
-
-    `direction` is the cone's forward axis and `light_to_vertex` the vector
-    from the light towards the vertex. The falloff runs from full intensity at
-    the inner angle to zero at the outer one, the shape artists expect from
-    Blender's own spot.
-    """
-    dx = light_to_vertex[0]
-    dy = light_to_vertex[1]
-    dz = light_to_vertex[2]
-    length = (dx * dx + dy * dy + dz * dz) ** 0.5
-    if length < 1e-9:
-        return 1.0
-    cos_angle = (direction[0] * dx + direction[1] * dy
-                 + direction[2] * dz) / length
-    if cos_angle >= cos_inner:
-        return 1.0
-    if cos_angle <= cos_outer:
-        return 0.0
-    return smoothstep(cos_outer, cos_inner, cos_angle)
-
-
-def bake_vertex_intensities(
-    vertices,
-    normals,
-    lights,
-    base_colour: int = PRELIGHT_WHITE,
-    light_scale: int = ONE_FIXED,
-    falloff_exponent: float = DEFAULT_FALLOFF_RESPONSE,
-):
-    """Bake per-vertex packed prelight values for one object.
-
-    vertices : sequence of (x, y, z) vertex positions in RIF millimetres,
-        already in the object's local space (the space SHPRAWVT stores).
-    normals  : sequence of (x, y, z) unit normals in the same space, one per
-        vertex and in the same order as `vertices`.
-    lights   : sequence of light dicts, each with
-            location        (x, y, z) in RIF millimetres, relative to the
-                            object origin (use `bake_for_object` to shift)
-            colour          packed 0x00RRGGBB, default white
-            brightness      16.16 fixed point, default ONE_FIXED (1.0)
-            range           RIF millimetres, default 20000
-            direction       optional (x, y, z) cone axis; when present the
-                            light is treated as a spot
-            spot_cos_inner  cosine of the inner cone half-angle (default 1.0)
-            spot_cos_outer  cosine of the outer cone half-angle (default 1.0)
-    base_colour : packed 0x00RRGGBB ambient term every vertex starts from,
-        i.e. the value the engine would have read from SHPVTINT.
-    light_scale : engine LightScale (LITSCALE), normally ONE_FIXED.
-    falloff_exponent : exponent applied to the engine's linear falloff to make
-        it look like Blender's inverse-square response. 1.0 reproduces the
-        shipped engine bit-for-bit; `DEFAULT_FALLOFF_RESPONSE` is the shape
-        that visually matches Blender.
-
-    Returns a list of packed 0x00RRGGBB ints, one per vertex.
-
-    Note on spaces: the engine keeps vertex points in the object's local space
-    and holds the light in `LIGHTBLOCK::LocalLP`, already translated into the
-    same space (Avpview.c:779-800 does that conversion when a module is
-    allocated). So `lights` must already be relative to the object's origin —
-    `bake_for_object` below does the translation.
-    """
-    red_base = ((base_colour >> 16) & 255) * 257
-    green_base = ((base_colour >> 8) & 255) * 257
-    blue_base = (base_colour & 255) * 257
-
-    prepared = []
-    for light in lights:
-        loc = light.get("location", (0, 0, 0))
-        colour = light.get("colour", PRELIGHT_WHITE)
-        brightness = int(light.get("brightness", ONE_FIXED))
-        light_range = int(light.get("range", 20000))
-        if light_range <= 0 or brightness == 0 or colour == 0:
-            continue
-        prepared.append((
-            int(loc[0]), int(loc[1]), int(loc[2]),
-            scale_from_colour(colour),
-            brightness,
-            brightness_over_range(brightness, light_range, light_scale),
-            light_range,
-            light.get("direction"),
-            float(light.get("spot_cos_inner", 1.0)),
-            float(light.get("spot_cos_outer", 1.0)),
-        ))
-
-    out = []
-    for i, (vx, vy, vz) in enumerate(vertices):
-        red_i = red_base
-        green_i = green_base
-        blue_i = blue_base
-
-        nx, ny, nz = normals[i] if i < len(normals) else (0.0, 0.0, 0.0)
-
-        for (lx, ly, lz, scales, brightness, bor, light_range,
-             direction, cos_inner, cos_outer) in prepared:
-            tlx, tly, tlz = lx - vx, ly - vy, lz - vz
-            distance = octagonal_distance(tlx, tly, tlz)
-            if distance >= light_range:
-                continue
-
-            if falloff_exponent == 1.0:
-                # Fast path: exactly the engine's own arithmetic.
-                idot = mul_fixed(light_range - distance, bor)
-            else:
-                fraction = falloff_response(
-                    (light_range - distance) / light_range, falloff_exponent)
-                idot = mul_fixed(int(round(fraction * light_range)), bor)
-
-            if distance > 0:
-                # MUL_FIXED of a float normal by an int vector: the engine's
-                # normals are 16.16 (Objsetup stores *ONE_FIXED), so scaling
-                # the integer deltas by the unit normal is the same product.
-                dot = (mul_fixed(int(round(nx * ONE_FIXED)), tlx)
-                       + mul_fixed(int(round(ny * ONE_FIXED)), tly)
-                       + mul_fixed(int(round(nz * ONE_FIXED)), tlz))
-                if dot > 0:
-                    idot = (wide_mul_narrow_div(idot, dot, distance)
-                            + idot // 4) // 2
-                else:
-                    idot //= 8
-
-            if direction is not None:
-                factor = cone_factor(direction, (vx - lx, vy - ly, vz - lz),
-                                     cos_inner, cos_outer)
-                if factor <= 0.0:
-                    continue
-                idot = int(idot * factor)
-
-            red_s, green_s, blue_s = scales
-            red_i += mul_fixed(idot, red_s)
-            green_i += mul_fixed(idot, green_s)
-            blue_i += mul_fixed(idot, blue_s)
-
-        out.append(((min(red_i >> 8, 255) << 16)
-                    | (min(green_i >> 8, 255) << 8)
-                    | min(blue_i >> 8, 255)))
-    return out
-
-
 # The flags of a light (`engine_light_flags` in STDLIGHT) that the original
 # level editor reads when it works out the light it stores on the walls.
-EDITOR_FLAG_RANGE_COSINE = 0x001    # weaker with distance, along a cosine
-EDITOR_FLAG_CONE_FADE = 0x002       # weaker towards the edge of its cone
-EDITOR_FLAG_ALL_ROUND = 0x004       # shines all round; without it, in a cone
-EDITOR_FLAG_NO_ANGLE = 0x080        # the angle of the surface does not count
-EDITOR_FLAG_RANGE_LINEAR = 0x100    # weaker with distance, in a straight line
-EDITOR_FLAG_SOFT_ANGLE = 0x200      # the game's own soft angle rule
+LIGHT_FLAG_RANGE_COSINE = 0x001    # weaker with distance, along a cosine
+LIGHT_FLAG_CONE_FADE = 0x002       # weaker towards the edge of its cone
+LIGHT_FLAG_ALL_ROUND = 0x004       # shines all round; without it, in a cone
+LIGHT_FLAG_NO_ANGLE = 0x080        # the angle of the surface does not count
+LIGHT_FLAG_RANGE_LINEAR = 0x100    # weaker with distance, in a straight line
+LIGHT_FLAG_SOFT_ANGLE = 0x200      # the game's own soft angle rule
 
 # A light drawn in Blender has no flags. It gets the ones most lights of the
 # shipped levels have: 0x7, without the cone for a point light.
-EDITOR_FLAGS_POINT = EDITOR_FLAG_ALL_ROUND | EDITOR_FLAG_RANGE_COSINE
-EDITOR_FLAGS_SPOT = EDITOR_FLAG_RANGE_COSINE | EDITOR_FLAG_CONE_FADE
+LIGHT_FLAGS_POINT = LIGHT_FLAG_ALL_ROUND | LIGHT_FLAG_RANGE_COSINE
+LIGHT_FLAGS_SPOT = LIGHT_FLAG_RANGE_COSINE | LIGHT_FLAG_CONE_FADE
 
 
-def editor_light_strength(flags, distance, light_range, cos_surface,
-                          cos_cone=None, cone_half_angle=None):
+def light_strength(flags, distance, light_range, cos_surface,
+                   cos_cone=None, cone_half_angle=None):
     """Return how much of a light reaches a vertex, from 0 to 1 and above.
 
-    This is the sum of the original level editor, which made the light stored
-    in the shipped levels. It differs from the game's own sum for moving things
-    (`bake_vertex_intensities`) in every part: the distance is the true one,
-    the light falls off along a cosine, a surface turned away gets nothing, and
-    a light without the all-round flag shines in a cone only.
+    The distance is the true one, and a light without the all-round flag
+    shines in a cone only.
 
     flags           : the light's `engine_light_flags`
     distance        : from the light to the vertex
@@ -499,34 +172,41 @@ def editor_light_strength(flags, distance, light_range, cos_surface,
     if distance > light_range:
         return 0.0
     strength = 1.0
-    if not flags & EDITOR_FLAG_ALL_ROUND and cos_cone is not None:
+    if not flags & LIGHT_FLAG_ALL_ROUND and cos_cone is not None:
         if cos_cone < math.cos(cone_half_angle):
             return 0.0
-        if flags & EDITOR_FLAG_CONE_FADE and cone_half_angle > 0.0:
+        if flags & LIGHT_FLAG_CONE_FADE and cone_half_angle > 0.0:
             part = min(1.0, math.acos(min(1.0, cos_cone)) / cone_half_angle)
             strength *= math.cos(part * math.pi / 2.0)
-    if flags & EDITOR_FLAG_RANGE_LINEAR:
+    if flags & LIGHT_FLAG_RANGE_LINEAR:
         strength *= (light_range - distance) / light_range
-    elif flags & EDITOR_FLAG_RANGE_COSINE:
+    elif flags & LIGHT_FLAG_RANGE_COSINE:
         strength *= math.cos(distance / light_range * math.pi / 2.0)
-    angle = 1.0 if flags & EDITOR_FLAG_NO_ANGLE else cos_surface
-    if flags & EDITOR_FLAG_SOFT_ANGLE:
+    angle = 1.0 if flags & LIGHT_FLAG_NO_ANGLE else cos_surface
+    if flags & LIGHT_FLAG_SOFT_ANGLE:
         angle = 0.125 if angle <= 0.0 else (1.0 + angle) / 2.0
     return max(0.0, angle * strength)
 
 
-def bake_vertex_intensities_editor(vertices, normals, lights,
-                                   base_colour: int = PRELIGHT_BLACK):
-    """Bake per-vertex prelight values as the original level editor did.
+def bake_vertex_intensities(vertices, normals, lights,
+                            base_colour: int = PRELIGHT_BLACK):
+    """Work out the light stored on the vertices of one object.
 
-    Takes what `bake_vertex_intensities` takes, and two more keys in a light:
+    vertices : (x, y, z) positions in RIF millimetres, in the same space as
+        the lights
+    normals  : (x, y, z) unit normals, one per vertex and in the same order
+    lights   : dicts, each with
+            location        (x, y, z) in RIF millimetres
+            colour          packed 0x00RRGGBB, default white
+            brightness      16.16 fixed point, default ONE_FIXED (1.0)
+            range           RIF millimetres, default 20000
+            direction       optional (x, y, z) axis of the cone
+            spot_cos_outer  with `direction`: the cosine of the cone's half
+                            angle
             engine_flags    the flags it had in the file it was opened from.
                             Without them a light is taken as most lights of the
-                            shipped levels are (`EDITOR_FLAGS_POINT`, or
-                            `EDITOR_FLAGS_SPOT` when it has a direction)
-            spot_cos_outer  with `direction`: the cosine of the cone's half
-                            angle. The fade towards the edge is the editor's
-                            own, so `spot_cos_inner` is not read.
+                            shipped levels are (`LIGHT_FLAGS_POINT`, or
+                            `LIGHT_FLAGS_SPOT` when it has a direction)
 
     `base_colour` is the level's general light. A vertex never gets less than
     that, and the lights are not added to it: the larger of the two counts.
@@ -545,8 +225,8 @@ def bake_vertex_intensities_editor(vertices, normals, lights,
         direction = light.get("direction")
         flags = light.get("engine_flags")
         if flags is None:
-            flags = (EDITOR_FLAGS_POINT if direction is None
-                     else EDITOR_FLAGS_SPOT)
+            flags = (LIGHT_FLAGS_POINT if direction is None
+                     else LIGHT_FLAGS_SPOT)
         half_angle = math.acos(max(-1.0, min(1.0, float(
             light.get("spot_cos_outer", 1.0)))))
         prepared.append((
@@ -571,7 +251,7 @@ def bake_vertex_intensities_editor(vertices, normals, lights,
             if direction is not None:
                 cos_cone = -(dx * direction[0] + dy * direction[1]
                              + dz * direction[2])
-            strength = editor_light_strength(
+            strength = light_strength(
                 flags, distance, light_range, nx * dx + ny * dy + nz * dz,
                 cos_cone, half_angle)
             if strength:
@@ -581,45 +261,6 @@ def bake_vertex_intensities_editor(vertices, normals, lights,
                             for channel in range(3))
         out.append((red << 16) | (green << 8) | blue)
     return out
-
-
-def bake_for_object(
-    object_location_rif,
-    vertices,
-    normals,
-    lights,
-    base_colour=PRELIGHT_WHITE,
-    light_scale=ONE_FIXED,
-    falloff_exponent=DEFAULT_FALLOFF_RESPONSE,
-):
-    """Bake one object from vertices given in OBJECT-LOCAL space.
-
-    object_location_rif : the OBJHEAD1.location of the object, in RIF
-        millimetres. Lights are stored in world space by the level, but the
-        engine gives each module a LIGHTBLOCK whose `LocalLP` is relative to
-        the module's world origin (Avpview.c:779-800), so the same shift is
-        applied here before calling `bake_vertex_intensities`.
-
-    IMPORTANT: `vertices` must be local to the object, i.e. straight from
-    `mesh.vertices[i].co` without the object matrix applied. Passing
-    world-space vertices while the lights are also shifted here applies the
-    offset twice and in two different frames, and the symptom is that only the
-    part of the geometry crossing the world origin receives any light. If the
-    vertices are already in world space, call `bake_vertex_intensities`
-    directly instead - that is what the operator does.
-    """
-    ox, oy, oz = object_location_rif
-    local_lights = []
-    for light in lights:
-        lx, ly, lz = light.get("location", (0, 0, 0))
-        shifted = dict(light)
-        shifted["location"] = (lx - ox, ly - oy, lz - oz)
-        local_lights.append(shifted)
-    return bake_vertex_intensities(
-        vertices, normals, local_lights,
-        base_colour=base_colour, light_scale=light_scale,
-        falloff_exponent=falloff_exponent,
-    )
 
 
 def location_to_rif(meters) -> tuple:
@@ -699,40 +340,12 @@ def effective_brightness(watts: float, light_range_mm: int) -> int:
     return power_to_brightness(watts, light_range_mm)
 
 
-def falloff_response(linear_fraction: float,
-                     exponent: float = DEFAULT_FALLOFF_RESPONSE) -> float:
-    """Re-shape the engine's linear falloff towards Blender's response.
-
-    `linear_fraction` is the engine's own value for one vertex,
-    ``(range - distance) / range``, in [0, 1]. The result is mapped through a
-    power curve so that:
-
-      * ``exponent == 1.0`` returns the input unchanged, reproducing the
-        shipped engine's maths exactly;
-      * larger exponents darken the mid-range, which is what an inverse-square
-        falloff does in comparison with a linear ramp.
-
-    The curve is anchored at 1.0 (full brightness at the light) and 0.0 (zero
-    at `range`), so the light still contributes nothing beyond its range —
-    unlike a naive ``1/d^2`` term, which never reaches zero and would leak
-    light across the whole level.
-    """
-    if linear_fraction <= 0.0:
-        return 0.0
-    if linear_fraction >= 1.0:
-        return 1.0
-    if exponent == 1.0:
-        return linear_fraction
-    return linear_fraction ** exponent
-
-
 def world_ambient_colour(world_colour, world_strength) -> int:
     """Pack Blender's World color and strength into 0x00RRGGBB ambient.
 
     `world_colour` is the linear (r, g, b) triple from World > Color and
     `world_strength` the World > Strength multiplier. Their product is the
-    flat term every vertex starts from, i.e. what the engine reads out of
-    SHPVTINT before adding lights.
+    level's general light: no vertex gets less than this.
     """
     strength = float(world_strength)
     out = 0
@@ -756,19 +369,6 @@ def world_ambient_level(world_colour, world_strength, maximum: int = 255) -> int
                  + 0.7152 * ((packed >> 8) & 255)
                  + 0.0722 * (packed & 255))
     return max(0, min(maximum, int(round(luminance))))
-
-
-def spot_cosines(half_angle_radians: float, blend: float = 0.0) -> tuple:
-    """Return (cos_inner, cos_outer) for a spot of the given half angle.
-
-    Blender's `spot_size` is the cone's full opening angle, so pass half of
-    it. `blend` (0..1) shrinks the inner cone, producing a soft edge the way
-    Blender's Spot > Blend does.
-    """
-    half = max(0.0, min(math.pi / 2.0, float(half_angle_radians)))
-    blend = max(0.0, min(0.999, float(blend)))
-    inner = half * (1.0 - blend)
-    return (math.cos(inner), math.cos(half))
 
 
 def colour_to_packed(rgb) -> int:

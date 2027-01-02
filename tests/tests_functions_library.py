@@ -488,66 +488,6 @@ def _shphead1_of(data, shape_index=0):
     return hits[shape_index]
 
 
-def _reference_vertex_intensity(vertex, normal, lights, base_colour,
-                                light_scale=rif_lighting.ONE_FIXED):
-    """Independent port of Kshape.c::VertexIntensity_Standard_Opt.
-
-    Written straight from the C so a typo in rif/lighting.py cannot hide
-    behind the same typo here. ``shrd`` is ``(a*b) // 65536`` — floor
-    division — and ``DIV_FIXED`` keeps the full 32-bit ``a << 16``.
-    """
-    def shrd(a, b):
-        return (a * b) // 65536
-
-    def trunc_div(a, b):
-        q = abs(a) // abs(b)
-        return q if (a < 0) == (b < 0) else -q
-
-    def wrap32(value):
-        value &= 0xFFFFFFFF
-        return value - 0x100000000 if value >= 0x80000000 else value
-
-    blue_i = (base_colour & 255) * 257
-    green_i = ((base_colour >> 8) & 255) * 257
-    red_i = ((base_colour >> 16) & 255) * 257
-
-    vx, vy, vz = vertex
-    nx, ny, nz = normal
-    for light in lights:
-        lx, ly, lz = light["location"]
-        rng = light.get("range", 20000)
-        bright = light.get("brightness", rif_lighting.ONE_FIXED)
-        colour = light.get("colour", 0xFFFFFF)
-
-        tlx, tly, tlz = lx - vx, ly - vy, lz - vz
-        dx, dy, dz = abs(tlx), abs(tly), abs(tlz)
-        if dx > dy:
-            dist = dx + ((dy + dz) >> 2) if dx > dz else dz + ((dy + dx) >> 2)
-        else:
-            dist = dy + ((dx + dz) >> 2) if dy > dz else dz + ((dx + dy) >> 2)
-        if dist >= rng:
-            continue
-
-        bor = trunc_div(bright << 16, rng)
-        idot = shrd(rng - dist, bor)
-        if dist > 0:
-            dot = (shrd(int(round(nx * rif_lighting.ONE_FIXED)), tlx)
-                   + shrd(int(round(ny * rif_lighting.ONE_FIXED)), tly)
-                   + shrd(int(round(nz * rif_lighting.ONE_FIXED)), tlz))
-            if dot > 0:
-                idot = (trunc_div(wrap32(idot * dot), dist) + idot // 4) // 2
-            else:
-                idot //= 8
-
-        red_i += shrd(idot, ((colour >> 16) & 255) * 257)
-        green_i += shrd(idot, ((colour >> 8) & 255) * 257)
-        blue_i += shrd(idot, (colour & 255) * 257)
-
-    return ((min(red_i >> 8, 255) << 16)
-            | (min(green_i >> 8, 255) << 8)
-            | min(blue_i >> 8, 255))
-
-
 def _sources_under_package():
     """Return every .py file in the add-on, for the icon scan."""
     root = Path(_PACKAGE_DIR)
@@ -649,7 +589,6 @@ class _FakeExportSettings:
     def __init__(self, mode="LEVEL", custom_name=False):
         self.export_mode = mode
         self.link_mode = "OUTLINER"
-        self.wall_light = "GAME"
         self.use_custom_name = custom_name
         self.level_name = "custom"
         self.global_scale = 1.0
