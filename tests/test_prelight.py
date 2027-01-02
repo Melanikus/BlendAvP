@@ -2,6 +2,7 @@
 
 
 from tests.tests_functions_library import (
+    _ensure_module_stub_properties,
     _find_all_chunks,
     _find_chunk,
     _make_cube,
@@ -139,3 +140,24 @@ def test_prelight_colour_packs_rgb_correctly():
     svic_idx, _size = _find_chunk(data, "SHPVTINT")
     first = _read_u32(data, svic_idx + 12 + 16)
     assert first == 0x00804020, f"intensity[0] = 0x{first:08X}"
+
+
+@test(order=322)
+def test_a_placed_object_of_an_opened_level_stores_no_light():
+    """The game lights a placed object itself and adds what the file stores.
+
+    An opened room keeps its stored light: the lamps of the level do not
+    reach a room while the game runs.
+    An object drawn in Blender is not changed.
+    """
+    _ensure_module_stub_properties()
+    for flags, kind, stored in ((0x500, "SIMPLE_OBJECT", 1),
+                                (0x300, "MODULE", 2),
+                                (None, "SIMPLE_OBJECT", 2)):
+        room, thing = _make_cubes(2)
+        thing.rif_object_type = kind
+        if flags is not None:
+            thing["avp_obj_flags"] = flags
+        data = build_rif_level([room, thing], "lvl", include_prelight=True)
+        found = len(_find_all_chunks(data, "SHPVTINT"))
+        assert found == stored, f"{flags} {kind}: {found} lists of light"

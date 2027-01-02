@@ -93,7 +93,7 @@ from .rif.chunks.environment import (
     GENERATE_MARINES,
 )
 from .rif import lighting as rif_lighting
-from .rif.builder import written_as_placed
+from .rif.builder import lit_by_the_game_alone, written_as_placed
 from .rif.types import blender_to_rif_axis, meters_to_rif
 from .rif.texture_library import RIM_LIBRARY_PROP, rim_name_for_material
 
@@ -3151,12 +3151,16 @@ def _bake_object_lights(objs, lights, base_colour):
     """Bake per-vertex prelight values for every object; returns a list.
 
     Each entry is either the per-vertex packed intensity list for that object
-    or None when the mesh has no vertices. A door is lit as it stands shut.
+    or None when the mesh has no vertices or the object stores no light. A door
+    is lit as it stands shut.
     """
     lights = [light for light in lights if not (
         light.get("local_flags", 0) & LIGHT_LOCAL_FLAG_NO_PRELIGHT)]
     baked = []
     for obj in objs:
+        if lit_by_the_game_alone(obj):
+            baked.append(None)
+            continue
         verts_rif, normals = _object_world_geometry(_shut_shape(obj))
         if not verts_rif:
             baked.append(None)

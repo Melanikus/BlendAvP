@@ -382,6 +382,16 @@ def written_as_placed(obj):
                 or getattr(obj, "rif_placed_switch", False))
 
 
+def lit_by_the_game_alone(obj):
+    """True for a placed object of an opened level: it stores no light.
+
+    The game adds the lamps of the level to every object near them while it
+    runs, but not to a room, which has their light stored. An object that
+    stores it too is lit twice. In the shipped levels 26 of 8,121 store any.
+    """
+    return "avp_obj_flags" in obj and written_as_placed(obj)
+
+
 def build_rif_level(objects, level_name, texture_paths=None, texture_sizes=None,
                     player_start=None, player_orientation=None,
                     hierarchy=None, visibility=None, global_scale=None,
@@ -817,7 +827,8 @@ def build_rif_level(objects, level_name, texture_paths=None, texture_sizes=None,
 
         num_vertices = len(obj.data.vertices)
         prelight = None
-        if include_prelight and num_vertices > 0:
+        if (include_prelight and num_vertices > 0
+                and not lit_by_the_game_alone(obj)):
             baked = (object_intensities[i]
                      if object_intensities and i < len(object_intensities)
                      else None)
